@@ -15,8 +15,12 @@ export type ErpIdentity = {
   isHeadquarters: boolean;
 };
 
+export type ErpBreadcrumb = { group: string; label: string; href: string };
+
 type ShellContextValue = {
   identity: ErpIdentity | null;
+  /** Grupo e item do menu da tela atual; null no Dashboard ou em rota fora do menu. */
+  breadcrumb: ErpBreadcrumb | null;
   reportActivePath: (path: string) => void;
 };
 
@@ -28,6 +32,7 @@ export function useErpShell() {
 
 const LICENSE_CACHE_KEY = 'thor:license:modules:v1';
 const LICENSE_CACHE_TTL = 5 * 60 * 1000;
+const COLLAPSED_KEY = 'thor:sidebar:collapsed';
 /** Rotas de impressão que não devem mostrar o menu. */
 const BARE_ROUTES = ['/dashboard/financeiro/boleto/'];
 const prefetchedRoutes = new Set<string>();
@@ -48,14 +53,23 @@ function filterGroup(group: MenuGroup, allowed: (link: MenuLink) => boolean): Me
   return { ...group, sections: group.sections.map(section => ({ ...section, items: section.items.filter(allowed) })).filter(section => section.items.length > 0) };
 }
 
-function FastLink({ href, className, children, onClick }: { href: string; className?: string; children: ReactNode; onClick?: () => void }) {
+function findBreadcrumb(groups: MenuGroup[], activeHref: string | null): ErpBreadcrumb | null {
+  if (!activeHref || activeHref === dashboardLink.href) return null;
+  for (const group of groups) {
+    const link = groupLinks(group).find(item => item.href === activeHref);
+    if (link) return { group: group.label, label: link.label, href: link.href };
+  }
+  return null;
+}
+
+function FastLink({ href, className, children, onClick, title }: { href: string; className?: string; children: ReactNode; onClick?: () => void; title?: string }) {
   const router = useRouter();
   const warm = useCallback(() => {
     if (prefetchedRoutes.has(href)) return;
     prefetchedRoutes.add(href);
     router.prefetch(href);
   }, [href, router]);
-  return <Link href={href} className={className} prefetch={false} onMouseEnter={warm} onFocus={warm} onTouchStart={warm} onClick={onClick}>{children}</Link>;
+  return <Link href={href} className={className} prefetch={false} title={title} onMouseEnter={warm} onFocus={warm} onTouchStart={warm} onClick={onClick}>{children}</Link>;
 }
 
 function useLicensedModules() {
@@ -82,11 +96,11 @@ function useLicensedModules() {
   return licensed;
 }
 
-function MenuGroupView({ group, activeHref, expanded, onToggle }: { group: MenuGroup; activeHref: string | null; expanded: boolean; onToggle: () => void }) {
+function MenuGroupView({ group, activeHref, expanded, collapsed, onToggle }: { group: MenuGroup; activeHref: string | null; expanded: boolean; collapsed: boolean; onToggle: () => void }) {
   const links = groupLinks(group);
   const groupActive = links.some(link => link.href === activeHref);
   return <div className={`erp-module-group ${groupActive ? 'active-group' : ''} ${expanded ? 'expanded' : ''}`}>
-    <button type="button" aria-expanded={expanded} onClick={onToggle}>
+    <button type="button" aria-expanded={expanded} onClick={onToggle} title={collapsed ? group.label : undefined}>
       <span className={`erp-menu-icon ${styles.icon}`}><ErpIcon name={group.icon}/></span>
       <span className="erp-menu-label">{group.label}</span>
       <span className="erp-menu-arrow" aria-hidden="true">›</span>
@@ -196,6 +210,19 @@ export function ErpShellFrame({ identity, children }: { identity: ErpIdentity | 
   const activeGroup = useMemo(() => [...visibleMenu, visibleSettings].find(group => groupLinks(group).some(link => link.href === activeHref))?.key ?? null, [visibleMenu, visibleSettings, activeHref]);
   const paletteLinks = useMemo(() => searchableLinks().filter(allowed), [allowed]);
 
+  const breadcrumb = useMemo(() => findBreadcrumb([...visibleMenu, visibleSettings], activeHref), [visibleMenu, visibleSettings, activeHref]);
+
+  // Menu recolhido: lido depois de montar para não divergir do HTML do servidor.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => { try { setCollapsed(localStorage.getItem(COLLAPSED_KEY) === '1'); } catch {} }, []);
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed(value => {
+      const next = !value;
+      try { localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0'); } catch {}
+      return next;
+    });
+  }, []);
+
   const [openGroup, setOpenGroup] = useState<string | null>(activeGroup);
   useEffect(() => { if (activeGroup) setOpenGroup(activeGroup); }, [activeGroup]);
 
@@ -210,30 +237,37 @@ export function ErpShellFrame({ identity, children }: { identity: ErpIdentity | 
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const contextValue = useMemo(() => ({ identity, reportActivePath }), [identity, reportActivePath]);
+  const contextValue = useMemo(() => ({ identity, breadcrumb, reportActivePath }), [identity, breadcrumb, reportActivePath]);
 
   if (BARE_ROUTES.some(route => pathname.startsWith(route))) {
     return <ShellContext.Provider value={contextValue}>{children}</ShellContext.Provider>;
   }
 
   const branchLabel = identity?.branchName || (identity?.isHeadquarters ? 'Matriz' : null);
-  const toggle = (key: string) => setOpenGroup(current => current === key ? null : key);
+  const toggle = (key: string) => {
+    // Com o menu recolhido, clicar num grupo abre o menu já com o grupo expandido.
+    if (collapsed) { toggleCollapsed(); setOpenGroup(key); return; }
+    setOpenGroup(current => current === key ? null : key);
+  };
 
   return <ShellContext.Provider value={contextValue}>
-    <main className="erp-module-shell">
+    <main className={`erp-module-shell ${collapsed ? styles.collapsed : ''}`}>
       <aside className="erp-module-sidebar">
-        <FastLink href="/dashboard" className="erp-module-logo"><span>ϟ</span> THOR<b>PDV</b></FastLink>
-        <button type="button" className={styles.searchButton} onClick={() => setPaletteOpen(true)} aria-haspopup="dialog">
+        <button type="button" className={styles.collapseButton} onClick={toggleCollapsed} aria-pressed={collapsed} aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'} title={collapsed ? 'Expandir menu' : 'Recolher menu'}>
+          <ErpIcon name={collapsed ? 'chevronRight' : 'chevronLeft'} size={16}/>
+        </button>
+        <FastLink href="/dashboard" className="erp-module-logo"><span>ϟ</span><small className={styles.logoText}> THOR<b>PDV</b></small></FastLink>
+        <button type="button" className={styles.searchButton} onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" title={collapsed ? 'Buscar tela (Ctrl K)' : undefined}>
           <ErpIcon name="search"/><span>Buscar tela</span><kbd>Ctrl K</kbd>
         </button>
         <nav aria-label="Menu principal">
-          <FastLink href="/dashboard" className={activeHref === '/dashboard' ? 'active' : ''}>
+          <FastLink href="/dashboard" className={activeHref === '/dashboard' ? 'active' : ''} title={collapsed ? 'Dashboard' : undefined}>
             <span className={`erp-menu-icon ${styles.icon}`}><ErpIcon name="home"/></span><span className="erp-menu-label">Dashboard</span>
           </FastLink>
-          {visibleMenu.map(group => <MenuGroupView key={group.key} group={group} activeHref={activeHref} expanded={openGroup === group.key} onToggle={() => toggle(group.key)}/>)}
+          {visibleMenu.map(group => <MenuGroupView key={group.key} group={group} activeHref={activeHref} expanded={!collapsed && openGroup === group.key} collapsed={collapsed} onToggle={() => toggle(group.key)}/>)}
           {visibleSettings.sections.length > 0 && <>
             <hr className={styles.divider}/>
-            <MenuGroupView group={visibleSettings} activeHref={activeHref} expanded={openGroup === visibleSettings.key} onToggle={() => toggle(visibleSettings.key)}/>
+            <MenuGroupView group={visibleSettings} activeHref={activeHref} expanded={!collapsed && openGroup === visibleSettings.key} collapsed={collapsed} onToggle={() => toggle(visibleSettings.key)}/>
           </>}
         </nav>
         <div className="erp-module-branch">

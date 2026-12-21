@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, type ReactNode } from 'react';
 import { logout } from '../actions';
 import { useErpShell } from './erp-shell-frame';
+import styles from './erp-shell.module.css';
 
 type AdvancedShellProps = {
   title: string;
@@ -32,10 +33,26 @@ export function AdvancedShell({ title, subtitle, activePath, children, backHref 
   useEffect(() => { reportActivePath?.(activePath); }, [activePath, reportActivePath]);
 
   const email = shell?.identity?.email ?? null;
+  const breadcrumb = shell?.breadcrumb ?? null;
+  // Telas com "voltar" próprio (ex.: detalhe → lista) mantêm o link de volta.
+  const showBreadcrumb = backHref === '/dashboard';
 
   return <section className="erp-module-main">
     <header className="erp-module-header">
-      <div><Link href={backHref} className="erp-back" prefetch={false}>← {backLabel}</Link><h1>{title}</h1><p>{subtitle}</p></div>
+      <div>
+        {showBreadcrumb && breadcrumb ? (
+          <nav aria-label="Você está em">
+            <ol className={styles.breadcrumb}>
+              <li><Link href="/dashboard" prefetch={false}>Dashboard</Link></li>
+              <li>{breadcrumb.group}</li>
+              {breadcrumb.label === title
+                ? <li aria-current="page">{breadcrumb.label}</li>
+                : <><li><Link href={breadcrumb.href} prefetch={false}>{breadcrumb.label}</Link></li><li aria-current="page">{title}</li></>}
+            </ol>
+          </nav>
+        ) : <Link href={backHref} className="erp-back" prefetch={false}>← {backLabel}</Link>}
+        <h1>{title}</h1><p>{subtitle}</p>
+      </div>
       <div className="erp-module-user">
         <div className="erp-user-dot" aria-hidden="true">{initials(email)}</div>
         <span><strong>{email ?? 'Minha conta'}</strong><small>{shell?.identity?.companyName ?? 'Thor Gestão'}</small></span>

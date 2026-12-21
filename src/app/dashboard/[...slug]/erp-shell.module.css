@@ -141,3 +141,69 @@
   color: #747687;
   font-size: 14px;
 }
+
+/* ---------- Menu recolhível (só desktop) ---------- */
+.collapseButton {
+  position: absolute;
+  top: 18px;
+  right: 10px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: var(--radius-pill);
+  background: rgba(0, 0, 0, 0.14);
+  color: #fff;
+  cursor: pointer;
+}
+.collapseButton:hover,
+.collapseButton:focus-visible { background: rgba(0, 0, 0, 0.26); }
+.collapseButton svg { display: block; }
+
+.logoText { font: inherit; }
+
+@media (max-width: 760px) {
+  .collapseButton { display: none; }
+}
+
+@media (min-width: 761px) {
+  :global(.erp-module-shell).collapsed { grid-template-columns: 72px minmax(0, 1fr) !important; }
+  .collapsed :global(.erp-module-sidebar) {
+    width: 72px !important;
+    min-width: 72px !important;
+    max-width: 72px !important;
+    padding: 18px 10px !important;
+  }
+  .collapsed .collapseButton { position: static; margin: 0 auto 12px; }
+  .collapsed .logoText,
+  .collapsed .searchButton span,
+  .collapsed .searchButton kbd,
+  .collapsed :global(.erp-menu-label),
+  .collapsed :global(.erp-menu-arrow),
+  .collapsed :global(.erp-module-submenu-shell),
+  .collapsed :global(.erp-module-branch),
+  .collapsed .divider { display: none !important; }
+  .collapsed :global(.erp-module-logo) { justify-content: center; padding: 4px 0 14px !important; }
+  .collapsed .searchButton { justify-content: center; padding: 8px 0; }
+  .collapsed :global(.erp-module-sidebar nav > a),
+  .collapsed :global(.erp-module-group > button) { justify-content: center !important; padding: 9px 0 !important; }
+}
+
+/* ---------- Breadcrumb ---------- */
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 2px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.breadcrumb a { color: var(--color-primary); font-weight: 700; }
+.breadcrumb a:hover { text-decoration: underline; }
+.breadcrumb li + li::before { content: '›'; margin-right: 6px; color: var(--color-text-subtle); }
+.breadcrumb [aria-current='page'] { color: var(--color-text); font-weight: 700; }
