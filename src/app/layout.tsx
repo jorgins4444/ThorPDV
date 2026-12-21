@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Script from 'next/script';
+import './tokens.css';
 import './globals.css';
 import './form-contrast.css';
 import './thor-design-system.css';
