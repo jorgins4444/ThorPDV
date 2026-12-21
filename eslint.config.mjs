@@ -21,7 +21,6 @@ export default defineConfig([
   },
   {
     files: [
-      'src/app/dashboard/dashboard-studio.tsx',
       'src/app/dashboard/relatorios/studio/report-studio-client.tsx',
     ],
     rules: {
@@ -32,16 +31,11 @@ export default defineConfig([
   },
   {
     files: [
-      'src/app/dashboard/**/bank-cnab-multi-workspace.tsx',
-      'src/app/dashboard/**/bank-cnab-reviewed-workspace.tsx',
       'src/app/dashboard/**/bank-cnab-workspace-v2.tsx',
       'src/app/dashboard/**/bank-homologation-workspace.tsx',
       'src/app/dashboard/**/financial-accounts-workspace.tsx',
       'src/app/dashboard/**/fiscal-documents-workspace.tsx',
-      'src/app/dashboard/**/fiscal-settings-workspace.tsx',
       'src/app/dashboard/**/itau-bolecode-workspace.tsx',
-      'src/app/dashboard/**/receivable-boleto-action-modal.tsx',
-      'src/app/dashboard/**/sale-workspace.tsx',
       'src/app/dashboard/financeiro/boleto/**/page.tsx',
     ],
     rules: {
