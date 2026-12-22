@@ -79,7 +79,7 @@ export function CashClosureHistoryPanel({rows,onReload,onMessage}:{rows:Row[];on
   }
 
   const countedPayments=(detail&&Array.isArray(detail.snapshot.counted_payments)?detail.snapshot.counted_payments as Row[]:[])
-    .filter(p=>hasValue(p.expected)||hasValue(p.counted)||hasValue(p.difference));
+    .filter(p=>text(p.method)==='cash'||hasValue(p.expected)||hasValue(p.counted)||hasValue(p.difference));
   const visiblePayments=(detail?.payments||[]).filter(p=>hasValue(p.amount)||num(p.payment_count||p.count)>0);
   const visibleMovements=(detail?.movements||[]).filter(m=>hasValue(m.amount));
   const visibleAudit=(detail?.audit||[]).filter(a=>text(a.action)==='management_reopen'||text(a.action)==='management_correct'||Boolean(text(a.reason).trim()));
@@ -134,7 +134,7 @@ export function CashClosureHistoryPanel({rows,onReload,onMessage}:{rows:Row[];on
         <div className="closure-practical-section-title"><div><small>CONFERÊNCIA</small><h3>Formas de pagamento</h3></div><span>{countedPayments.length||visiblePayments.length} forma(s)</span></div>
         {countedPayments.length>0?<div className="closure-practical-payments-table">
           <div className="head"><span>Forma</span><span>Sistema</span><span>Conferido</span><span>Diferença</span></div>
-          {countedPayments.map((p,i)=><div key={`${text(p.method)}-${i}`}><strong>{paymentLabels[text(p.method)]||text(p.method)}</strong><span>{money(p.expected)}</span><span>{money(p.counted)}</span><b className={Math.abs(num(p.difference))>.009?'difference-bad':'difference-ok'}>{money(p.difference)}</b></div>)}
+          {countedPayments.map((p,i)=><div key={`${text(p.method)}-${i}`}><strong>{paymentLabels[text(p.method)]||text(p.name)||text(p.method)}</strong><span>{money(p.expected)}</span><span>{money(p.counted)}</span><b className={Math.abs(num(p.difference))>.009?'difference-bad':'difference-ok'}>{money(p.difference)}</b></div>)}
         </div>:<div className="closure-practical-payment-cards">{visiblePayments.map((p,i)=><article key={`${text(p.method)}-${i}`}><span>{paymentLabels[text(p.method)]||text(p.method)}</span><strong>{money(p.amount)}</strong>{num(p.payment_count||p.count)>0?<small>{num(p.payment_count||p.count)} lançamento(s)</small>:null}</article>)}</div>}
       </section>:null}
 

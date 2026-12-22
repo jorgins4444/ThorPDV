@@ -2,10 +2,11 @@
 
 import { useEffect,useMemo,useState,useTransition } from 'react';
 import {
-  erpCashClosureHistory,erpCashManagementClose,
+  erpCashClosureHistory,
   erpSalesCashCancelSale,erpSalesCashDashboard,erpSalesCashFiscalXml,erpSalesCashSaleDetail,
 } from './actions';
 import { erpFiscalCancel } from './fiscal-transmit-actions';
+import { CashConference } from './cash-conference';
 import { CashClosureHistoryPanel } from './cash-closure-history-panel';
 
 type Row=Record<string,unknown>;
@@ -31,7 +32,7 @@ export function SalesCashWorkspace(){
   const [data,setData]=useState<Dashboard>({sessions:[],operations:[],operators:[],branches:[],summary:{}});
   const [closures,setClosures]=useState<Row[]>([]);
   const [message,setMessage]=useState('');const [pending,startTransition]=useTransition();
-  const [cashModal,setCashModal]=useState<Row|null>(null);const [closing,setClosing]=useState('');const [reason,setReason]=useState('');
+  const [cashModal,setCashModal]=useState<Row|null>(null);const [reason,setReason]=useState('');
   const [detail,setDetail]=useState<SaleDetail|null>(null);const [detailLoading,setDetailLoading]=useState(false);
 
   const filterPayload=useMemo(()=>({start:toRange(start),end:toRange(end,true),operatorId:operatorId||undefined,branchId:branchId||undefined,operationFilter:operationFilter||undefined}),[start,end,operatorId,branchId,operationFilter]);
@@ -48,8 +49,7 @@ export function SalesCashWorkspace(){
   useEffect(()=>{startTransition(()=>{void load()})},[]);
   function applyFilters(){startTransition(()=>{void load()})}
   function preset(kind:'day'|'month'|'year'){const [a,b]=periodRange(kind);setStart(a);setEnd(b);startTransition(()=>{void load({...filterPayload,start:toRange(a),end:toRange(b,true)})})}
-  function openClose(session:Row){setCashModal(session);setClosing(num(session.expected_cash).toFixed(2));setReason('')}
-  async function confirmClose(){if(!cashModal)return;const amount=Number(String(closing).replace(',','.'));if(!Number.isFinite(amount)||amount<0){setMessage('Informe um valor contado válido.');return;}const r=await erpCashManagementClose(text(cashModal.id),amount,reason||'Fechamento realizado pelo módulo Vendas do Gestão');if(!r.ok){setMessage(text(r.error||'Não foi possível fechar o caixa.'));return;}setMessage(`Caixa fechado. Esperado: ${money(r.expected)} · Contado: ${money(r.closing)} · Diferença: ${money(r.difference)}.`);setCashModal(null);setClosing('');setReason('');await load();}
+  function openClose(session:Row){setCashModal(session);}
 
   async function openSale(saleId:string){setDetailLoading(true);setMessage('');const r=await erpSalesCashSaleDetail(saleId);setDetailLoading(false);if(!r.ok){setMessage(text(r.error||'Não foi possível abrir a venda.'));return;}setDetail({sale:(r.sale||{}) as Row,items:Array.isArray(r.items)?r.items as Row[]:[],payments:Array.isArray(r.payments)?r.payments as Row[]:[],fiscal:(r.fiscal&&typeof r.fiscal==='object'&&!Array.isArray(r.fiscal)?r.fiscal:{}) as Row,document_kind:text(r.document_kind),fiscal_cancellation_transport_ready:Boolean(r.fiscal_cancellation_transport_ready)});}
   function printOperation(){if(!detail)return;const s=detail.sale;const f=detail.fiscal;const win=window.open('','_blank','width=820,height=900');if(!win){setMessage('O navegador bloqueou a janela de impressão.');return;}const items=detail.items.map(i=>`<tr><td>${esc(i.sku||'')}</td><td>${esc(i.description)}</td><td>${num(i.quantity).toLocaleString('pt-BR',{maximumFractionDigits:3})}</td><td>${money(i.unit_price)}</td><td>${money(i.total)}</td></tr>`).join('');const pays=detail.payments.map(p=>`<li>${esc(paymentLabels[text(p.method)]||p.method)} — ${money(p.amount)}</li>`).join('');win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Venda ${esc(s.number)}</title><style>body{font:14px Arial;color:#111;padding:28px}h1{font-size:22px;margin:0}small{color:#666}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{padding:8px;border-bottom:1px solid #ddd;text-align:left}.total{font-size:20px;font-weight:bold;text-align:right;margin-top:18px}.warn{border:1px solid #aaa;padding:10px;margin:15px 0}</style></head><body><h1>ThorPDV — Operação de Venda #${esc(s.number)}</h1><p>${esc(s.branch)} · ${esc(s.pos)} · Operador: ${esc(s.operator||'—')}</p><p>Data: ${esc(dt(s.completed_at||s.created_at))}</p>${text(f.status)==='authorized'?`<p>NFC-e ${esc(f.number)} série ${esc(f.series)} · Chave ${esc(f.access_key)}</p>`:'<div class="warn">Comprovante/espelho da operação — NÃO substitui documento fiscal.</div>'}<table><thead><tr><th>Cód.</th><th>Produto</th><th>Qtd.</th><th>Unit.</th><th>Total</th></tr></thead><tbody>${items}</tbody></table><div class="total">Total: ${money(s.total)}</div><h3>Pagamentos</h3><ul>${pays}</ul><script>window.onload=()=>window.print()<\/script></body></html>`);win.document.close();}
@@ -82,6 +82,6 @@ export function SalesCashWorkspace(){
       <footer className="sale-detail-actions"><button onClick={printOperation}>Imprimir operação</button>{detail.fiscal.pdf_path?<button onClick={()=>window.open(text(detail.fiscal.pdf_path),'_blank','noopener')}>Abrir DANFE</button>:null}{detail.fiscal.xml_available?<button onClick={()=>void downloadXml()}>Baixar XML</button>:null}{text(detail.sale.status)==='completed'&&text(detail.fiscal.status)!=='authorized'?<button className="danger" onClick={()=>void cancelSale()}>Cancelar operação</button>:null}{text(detail.sale.status)==='completed'&&text(detail.fiscal.status)==='authorized'&&detail.fiscal.can_cancel_window?<button className="danger" onClick={()=>void cancelNfce()}>Cancelar NFC-e</button>:null}{text(detail.fiscal.status)==='authorized'&&!detail.fiscal.can_cancel_window?<span className="deadline-expired">Cancelamento normal: prazo de 30 min expirado</span>:null}</footer>
     </aside></div>}
 
-    {cashModal&&<div className="sales-cash-modal-backdrop"><section className="sales-cash-modal"><small>FECHAMENTO PELO GESTÃO</small><h3>Fechar {text(cashModal.pos)||'caixa'}</h3><p>Confira o valor esperado antes de fechar.</p><div className="modal-summary"><span>Esperado em espécie</span><strong>{money(cashModal.expected_cash)}</strong></div><label><span>Dinheiro contado</span><input autoFocus type="number" min="0" step="0.01" value={closing} onChange={e=>setClosing(e.target.value)}/></label><label><span>Observação</span><textarea rows={3} value={reason} onChange={e=>setReason(e.target.value)}/></label><div className="sales-cash-modal-actions"><button onClick={()=>setCashModal(null)}>Cancelar</button><button className="danger" onClick={()=>startTransition(()=>{void confirmClose()})} disabled={pending}>{pending?'Processando...':'Confirmar fechamento'}</button></div></section></div>}
+    {cashModal&&<CashConference cashId={text(cashModal.id)} cash={cashModal} onClose={()=>setCashModal(null)} onClosed={async result=>{setCashModal(null);await load();setMessage(result);}}/>}
   </div>;
 }
