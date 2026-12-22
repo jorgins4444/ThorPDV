@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { addCashCardInterest } from '@/lib/pdv-card-interest';
 
 export const runtime = 'nodejs';
 
@@ -18,6 +19,10 @@ export async function POST(request: Request) {
     p_cash_open_event_id: body.cashOpenEventId || null,
   });
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-  const result = data as { ok?: boolean } | null;
+  let result = data as { ok?: boolean; [key: string]: unknown } | null;
+  if (result?.ok) {
+    try { result = await addCashCardInterest(supabase, token, result); }
+    catch { return NextResponse.json({ ok: false, error: 'card_interest_unavailable' }, { status: 500 }); }
+  }
   return NextResponse.json(result ?? { ok: false, error: 'empty_response' }, { status: result?.ok ? 200 : 400 });
 }

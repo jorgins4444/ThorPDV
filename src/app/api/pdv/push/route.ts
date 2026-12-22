@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { authorizeNfceDocument } from '@/lib/fiscal/thorfiscal';
 import { pdvLicenseGuard } from '@/lib/pdv-license-guard';
+import { addCashCardInterest, saveSalesCardInterest } from '@/lib/pdv-card-interest';
 
 export const runtime = 'nodejs';
 
@@ -41,7 +42,13 @@ export async function POST(request: Request) {
 
   const result = (data ?? { ok: false, error: 'empty_response' }) as PushResult;
   if (result.ok && Array.isArray(result.results)) {
+    // Falhou: o caixa reenvia o lote. As vendas já gravadas são reconhecidas pelo id e não se repetem.
+    if (!await saveSalesCardInterest(supabase, token, body.events)) return NextResponse.json({ ok: false, error: 'card_interest_not_saved' }, { status: 500 });
     for (const event of result.results) {
+      if (event.type === 'cash_preview_query' && event.status === 'processed' && event.result) {
+        try { event.result = await addCashCardInterest(supabase, token, event.result); }
+        catch { return NextResponse.json({ ok: false, error: 'card_interest_unavailable' }, { status: 500 }); }
+      }
       if (event.type !== 'fiscal_nfce_request' || event.status !== 'processed') continue;
       const documentId = String(event.result?.fiscal_document_id ?? event.result?.document_id ?? '').trim();
       if (!documentId) continue;

@@ -161,6 +161,10 @@ function installThorAgentV3(ThorAgent) {
     const cashOpenEventId = this.store.get('cash_open_event_id');
     if (!cashOpenEventId) throw new Error('cash_not_open');
     const payload = { cash_open_event_id: cashOpenEventId, operator_user_id: operator.id, seller_user_id:sellerUserId || null, seller_name:resolvedSellerName, customer_id: customerId || null, consumer_document: document || null, items: quote.items.map((i) => ({ product_id: i.productId, quantity: i.quantity, unit_price: i.unitPrice, discount: i.discount })), payments: normalizedPayments, discount: Number(discount || 0), surcharge: Number(surcharge || 0), supervisor_authorization: auth, notes };
+    // Sem o plano, o servidor recusa a venda com saldo em aberto; sem o pedido, ele não é convertido.
+    const commercial = this._commercialV070;
+    if (commercial?.salesOrderId) payload.sales_order_id = commercial.salesOrderId;
+    if (commercial?.term && paid < quote.total - 0.009) payload.term = commercial.term;
     const event = { id:crypto.randomUUID(), type:'sale_completed', payload:{ ...payload, occurred_at:new Date().toISOString() } };
     const receipt = { eventId: event.id, items: quote.items.map((i) => ({ product_id: i.productId, quantity: i.quantity, unit_price: i.unitPrice, discount: i.discount, name: i.name, sku: i.sku, unit: i.unit, total: i.total })), subtotal: quote.subtotal, discount: Number(discount || 0), surcharge: Number(surcharge || 0), total: quote.total, payments: normalizedPayments, customerId, consumerDocument: document || null, operator: { id: operator.id, name: operator.name }, seller:resolvedSellerName ? { id:sellerUserId || seller?.id || null, name:resolvedSellerName } : null, seller_user_id:sellerUserId || null, seller_name:resolvedSellerName, supervisorAuthorization: auth, createdAt: new Date().toISOString(), context: json(this.store.get('context', '{}'), {}), local_status: 'pending_sync', returned_total: 0 };
     this.store.commitSaleLocal({ event, inventory:quote.items, total:quote.total, receipt });

@@ -59,7 +59,7 @@
   function renderTermSummary(paymentModal){
     if(!paymentModal?.isConnected)return;
     let holder=paymentModal.querySelector('#v73TermSummary');
-    if(!holder){holder=document.createElement('section');holder.id='v73TermSummary';holder.className='v73-term-summary';const footer=paymentModal.querySelector('.payment-footer');paymentModal.querySelector('.modal-card')?.insertBefore(holder,footer||null);}
+    if(!holder){holder=document.createElement('section');holder.id='v73TermSummary';holder.className='v73-term-summary';const footer=paymentModal.querySelector('.payment-footer');if(footer)footer.before(holder);else paymentModal.querySelector('.modal-card')?.append(holder);}
     const c=commercial();
     const btn=paymentModal.querySelector('[data-v73-term]');
     btn?.classList.toggle('active',Boolean(c.term));

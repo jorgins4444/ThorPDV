@@ -1,3 +1,4 @@
+const { cardInterestOf } = require('./card-interest');
 const crypto = require('crypto');
 
 const CASH_TIME_ZONE = 'America/Fortaleza';
@@ -113,7 +114,8 @@ function installDailyCashV083(ThorAgent) {
         for (const payment of payload.payments || []) {
           const method = text(payment.method) || 'other';
           const amount = num(payment.amount); paid += amount;
-          payments.set(method, num(payments.get(method)) + amount);
+          // Os juros não pagam a venda, mas passam na maquininha: entram no esperado do cartão.
+          payments.set(method, num(payments.get(method)) + amount + cardInterestOf(payment));
           paymentCounts.set(method, Number(paymentCounts.get(method) || 0) + 1);
         }
         const financed = payload.term ? Math.max(total - paid, 0) : 0;

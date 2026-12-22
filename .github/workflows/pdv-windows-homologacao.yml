@@ -1,4 +1,4 @@
-name: ThorPDV 0.9.28 Windows Homologation
+name: ThorPDV Windows Homologation
 
 on:
   pull_request:
@@ -25,11 +25,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify release version
+      - name: Read version
         shell: pwsh
         run: |
           $pkg=Get-Content package.json | ConvertFrom-Json
-          if ($pkg.version -ne '0.9.28') { throw "Expected 0.9.28 but found $($pkg.version)" }
+          "PDV_VERSION=$($pkg.version)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Install dependencies
         run: npm install
       - name: Validate local-first catalog
@@ -37,23 +37,23 @@ jobs:
         run: |
           node --check agent/catalog-local-first-v0930.js
           node --check renderer/catalog-local-first-v0930.js
-          node --test tests/catalog-local-first-v0930.test.js
+          node --test tests/catalog-local-first-v0930.test.js tests/card-interest.test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build homologation installer
         run: npm run dist:win
       - name: Verify and generate checksum
         shell: pwsh
         run: |
-          $exe=Get-ChildItem -Path dist -Filter 'ThorPDV-Desktop-0.9.28-x64.exe' | Select-Object -First 1
-          if (-not $exe) { throw 'ThorPDV 0.9.28 installer not found' }
+          $exe=Get-ChildItem -Path dist -Filter "ThorPDV-Desktop-$env:PDV_VERSION-x64.exe" | Select-Object -First 1
+          if (-not $exe) { throw "ThorPDV $env:PDV_VERSION installer not found" }
           $hash=(Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path ($exe.FullName+'.sha256') -Value ($hash+'  '+$exe.Name) -Encoding ascii
       - name: Upload test installer only (no public release)
         uses: actions/upload-artifact@v4
         with:
-          name: ThorPDV-0.9.28-Homologacao-Windows
+          name: ThorPDV-${{ env.PDV_VERSION }}-Homologacao-Windows
           path: |
-            desktop-pdv/dist/ThorPDV-Desktop-0.9.28-x64.exe
-            desktop-pdv/dist/ThorPDV-Desktop-0.9.28-x64.exe.sha256
+            desktop-pdv/dist/ThorPDV-Desktop-${{ env.PDV_VERSION }}-x64.exe
+            desktop-pdv/dist/ThorPDV-Desktop-${{ env.PDV_VERSION }}-x64.exe.sha256
           if-no-files-found: error
           retention-days: 14
