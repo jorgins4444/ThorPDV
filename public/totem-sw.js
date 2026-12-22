@@ -26,7 +26,7 @@ async function saveShell(response) {
   const html = await response.clone().text();
   const assets = new Set([`${SCOPE}.webmanifest`]);
   for (const match of html.matchAll(/\/_next\/static\/[^"'\\\s<>)]+/g)) assets.add(match[0].replace(/&amp;/g, '&'));
-  for (const match of html.matchAll(/["'](\/(?:icons\/)?[\w-]+\.(?:js|png))["'\\]/g)) assets.add(match[1]);
+  for (const match of html.matchAll(/["'](\/(?:icons\/)?[\w-]+\.(?:js|png|webp))["'\\]/g)) assets.add(match[1]);
   const cache = await caches.open(SHELL);
   await Promise.all([...assets].map(async path => {
     if (path.startsWith('/_next/static/') && await cache.match(path)) return;
