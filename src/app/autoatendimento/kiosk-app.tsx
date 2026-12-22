@@ -8,7 +8,7 @@ import { api, kvDelete, kvGet, kvSet, newId, registerTotemWorker } from '@/lib/t
 import { fmtDocument } from '@/lib/br-document';
 import { filterProducts, findByCode, money, plain, num, round2, SELF_SERVICE_METHODS, type TotemProduct } from '@/lib/totem/rules';
 import styles from '../totem/totem.module.css';
-import { CardMark, CartMark, EmptyCart, Leaf, Logo, PixMark, ScannerArt, StoreBackdrop } from './kiosk-art';
+import { ART } from './art';
 import own from './kiosk.module.css';
 
 type Settings = { title: string; welcome: string; finish_message: string; ask_name: boolean; ask_document: boolean; idle_seconds: number };
@@ -23,6 +23,8 @@ const TAGLINE = 'Tecnologia a serviço de você!';
 /** Leitor de código de barras digita como teclado, muito mais rápido que uma pessoa. */
 const SCAN_GAP_MS = 120;
 const DEFAULTS: Settings = { title: '', welcome: 'Toque para começar seu pedido', finish_message: 'Leve este número ao caixa para pagar e retirar.', ask_name: true, ask_document: true, idle_seconds: 90 };
+/** Mostrado por trás do pedido de código, antes de o aparelho ser ativado. */
+const DEMO: Store = { products: [], methods: [{ code: 'pix', name: 'PIX' }, { code: 'credit_card', name: 'Cartão' }], settings: { ...DEFAULTS, title: 'Sua loja' }, kiosk: '' };
 const ORDER_ERRORS: Record<string, string> = {
   offline: 'Estamos sem conexão. Seu pedido continua aqui: tente de novo em instantes ou vá ao caixa.',
   server_unavailable: 'O sistema não respondeu. Seu pedido continua aqui: tente de novo em instantes ou vá ao caixa.',
@@ -31,7 +33,7 @@ const ORDER_ERRORS: Record<string, string> = {
   too_many_orders: 'Muitos pedidos seguidos neste totem. Aguarde um pouco ou vá ao caixa.',
 };
 
-export function KioskApp() {
+export function KioskApp({ version = '' }: { version?: string }) {
   const [state, setState] = useState<State>('loading');
   const [store, setStore] = useState<Store | null>(null);
   const [view, setView] = useState<View>('main');
@@ -50,6 +52,7 @@ export function KioskApp() {
   const [warn, setWarn] = useState(false);
   const requestId = useRef('');
   const has = useRef(false);
+  const stale = useRef(false);
   const typed = useRef({ text: '', at: 0 });
   const onScan = useRef<(code: string) => void>(() => {});
 
@@ -73,9 +76,10 @@ export function KioskApp() {
       methods: ((head?.methods as Store['methods']) ?? []).filter(m => SELF_SERVICE_METHODS.has(m.code)),
       settings: { ...DEFAULTS, ...((head?.settings as Partial<Settings>) ?? {}) }, kiosk: String(head?.kiosk ?? ''),
     };
+    stale.current = Boolean(version && head?.versao && head.versao !== version);
     has.current = true; setStore(next); setState('ready');
     void kvSet(SAVED, next).catch(() => {});
-  }, []);
+  }, [version]);
 
   useEffect(() => {
     registerTotemWorker('/autoatendimento');
@@ -104,6 +108,9 @@ export function KioskApp() {
   // Sem toque por um tempo, apaga o pedido e os dados do cliente: o próximo não vê nada do anterior.
   const inUse = view !== 'main' || count > 0 || Boolean(method) || cardOpen;
   const idleFor = (store?.settings.idle_seconds ?? 90) * 1000;
+  // O totem fica aberto o dia todo: quando sai versão nova, recarrega assim que ninguém está usando.
+  useEffect(() => { if (store && !inUse && !sending && stale.current) window.location.reload(); }, [store, inUse, sending]);
+
   useEffect(() => {
     if (sending || !inUse) return;
     let last = Date.now();
@@ -185,14 +192,15 @@ export function KioskApp() {
   }
 
   const root = `${styles.root} ${own.kiosk}`;
-  if (state === 'activate') return <main className={root} data-thor-feedback-ui="true"><Activate onDone={() => { setState('loading'); void load(); }} /></main>;
-  if (state !== 'ready' || !store) return <main className={root} data-thor-feedback-ui="true"><div className={styles.center}>
+  const activating = state === 'activate';
+  const shown = activating ? DEMO : store;
+  if (!shown || (state !== 'ready' && !activating)) return <main className={root} data-thor-feedback-ui="true"><div className={styles.center}>
     <b className={styles.bolt}>ϟ</b>
     <h1>{state === 'loading' ? 'Preparando...' : 'Autoatendimento fechado'}</h1>
     {state !== 'loading' && <p>{state === 'offline' ? 'Sem conexão no momento. Por favor, faça seu pedido no caixa.' : 'Por favor, faça seu pedido no caixa.'}</p>}
   </div></main>;
 
-  const { settings, methods } = store;
+  const { settings, methods } = shown;
   if (view === 'done' && done) return <main className={root} data-thor-feedback-ui="true"><div className={styles.center} role="status">
     <p className={own.lead}>Seu pedido é o número</p><strong className={own.ticket}>{done.number}</strong>
     <p className={styles.bigSum}>{money(done.total)}</p>
@@ -212,26 +220,26 @@ export function KioskApp() {
   const stepper = (p: TotemProduct, q: number) => <div className={own.steps}><button type="button" onClick={() => change(p, -1)} aria-label={`Tirar um ${p.name}`}>−</button><b>{q}</b><button type="button" disabled={q >= Math.min(Math.floor(p.stock), 99)} onClick={() => change(p, 1)} aria-label={`Mais um ${p.name}`}>+</button></div>;
 
   return <main className={root} data-thor-feedback-ui="true">
-    <header className={own.top}>
-      <div className={own.ident}><Logo /><div><h1>{settings.title || store.kiosk || 'Autoatendimento'}</h1><p>{tagline}</p></div></div>
+    <header className={own.top} inert={activating}>
+      <div className={own.ident}><img src={ART.logo} alt="" /><div><h1>{settings.title || shown.kiosk || 'Autoatendimento'}</h1><p>{tagline}</p></div></div>
       <button type="button" className={own.home} disabled={sending} onClick={() => inUse ? setView('leave') : reset()}><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 1 12h3v9h6v-6h4v6h6v-9h3L19 8.4V4h-3v1.6Z" /></svg>Início</button>
     </header>
 
-    <div className={own.stage}>
+    <div className={own.stage} inert={activating}>
       <section className={own.leftSide} aria-label="Leitor de produtos">
         <div className={own.scan}>
-          <div className={own.back1}><StoreBackdrop /></div>
-          <span className={own.disc}><svg viewBox="0 0 80 52" fill="currentColor" aria-hidden="true"><path d="M0 0h9v52H0zM16 0h7v52h-7zM30 0h7v52h-7zM44 0h9v52h-9zM60 0h5v52h-5zM72 0h8v52h-8z" /></svg></span>
+          <img className={own.scene} src={ART.scene} alt="" />
+          <span className={own.disc}><img src={ART.bars} alt="" /></span>
           <h2>Aponte o código de barras do produto</h2>
           <p className={own.sub}>O produto será identificado automaticamente</p>
           <div role="status" style={{ display: 'contents' }}>{hit && <div key={hit.at} className={`${own.hit} ${hit.text === 'Adicionado ao carrinho' ? '' : own.miss}`}>
             {hit.product && <span>{photoOf(hit.product, true) ? <img src={photoOf(hit.product, true)} alt="" onError={e => { e.currentTarget.style.display = 'none'; }} /> : null}<SaleIcon.box size={40} /></span>}
             <div><small>{hit.text}</small>{hit.product && <><b>{hit.product.name}</b><strong>{money(hit.product.price)}</strong></>}</div>
           </div>}</div>
-          {!hit && <div className={own.art}><ScannerArt /></div>}
+          {!hit && <div className={own.art} />}
         </div>
         <div className={own.horti}>
-          <Leaf />
+          <img src={ART.leaf} alt="" />
           <div><h3>{horti ? 'Hortifrute' : 'Produtos'}</h3><p>Selecione a categoria para ver os produtos</p></div>
           <button type="button" className={own.catsBtn} onClick={() => openProducts(horti ?? '')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" aria-hidden="true"><path d="M8 4h16M8 12h16M8 20h16M0 4h4M0 12h4M0 20h4" /></svg>Categorias<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 3 8 9-8 9" /></svg></button>
         </div>
@@ -239,16 +247,16 @@ export function KioskApp() {
 
       <div className={own.rightSide}>
         <section className={`${own.box} ${own.cartBox}`} aria-label="Seu Carrinho">
-          <header className={own.boxTop}><CartMark /><h2>Seu Carrinho</h2></header>
+          <header className={own.boxTop}><img src={ART.cart} alt="" /><h2>Seu Carrinho</h2></header>
           {lines.length ? <ul className={own.rows}>{lines.map(l => <li key={l.p.id}><div><b>{l.p.name}</b><span>{money(l.p.price)}</span></div>{stepper(l.p, l.quantity)}<strong>{money(round2(l.quantity * l.p.price))}</strong></li>)}</ul>
-            : <div className={own.void}><p>Nenhum produto adicionado ainda.<br />Escaneie um produto para continuar.</p><EmptyCart /></div>}
+            : <div className={own.void}><p>Nenhum produto adicionado ainda.<br />Escaneie um produto para continuar.</p><img src={ART.empty} alt="" /></div>}
           <div className={own.sumRow}><span>Total:</span><b>{money(total)}</b></div>
         </section>
         <section className={`${own.box} ${own.payBox}`} aria-label="Forma de pagamento">
           <header className={own.boxTop}><h2>Escolha a forma de pagamento</h2></header>
           {methods.length > 0 && <div className={`${own.wayRow} ${accepts('cash') && accepts('pix') && cards.length ? own.three : ''}`}>
-            {accepts('pix') && <button type="button" className={`${own.pix} ${method === 'pix' ? own.on : ''}`} aria-pressed={method === 'pix'} onClick={() => pick('pix')}><PixMark /></button>}
-            {cards.length > 0 && <button type="button" className={`${own.plastic} ${showKinds || cards.some(c => c.code === method) ? own.on : ''}`} aria-pressed={cards.some(c => c.code === method)} onClick={pickCard}><CardMark />{cardLabel}</button>}
+            {accepts('pix') && <button type="button" className={`${own.pix} ${method === 'pix' ? own.on : ''}`} aria-pressed={method === 'pix'} onClick={() => pick('pix')}><img src={ART.pix} alt="Pix" /></button>}
+            {cards.length > 0 && <button type="button" className={`${own.plastic} ${showKinds || cards.some(c => c.code === method) ? own.on : ''}`} aria-pressed={cards.some(c => c.code === method)} onClick={pickCard}><img src={ART.card} alt="" />{cardLabel}</button>}
             {showKinds && cards.map(c => <button key={c.code} type="button" className={`${own.kind} ${method === c.code ? own.on : ''}`} aria-pressed={method === c.code} onClick={() => pick(c.code)}>{c.code === 'credit_card' ? 'Crédito' : 'Débito'}</button>)}
             {accepts('cash') && <button type="button" className={`${own.cash} ${method === 'cash' ? own.on : ''}`} aria-pressed={method === 'cash'} onClick={() => pick('cash')}>Dinheiro</button>}
           </div>}
@@ -259,6 +267,7 @@ export function KioskApp() {
       </div>
     </div>
 
+    {activating && <div className={styles.veil}><section className={styles.panel} role="dialog" aria-modal="true" aria-label="Ativar este totem"><Activate onDone={() => { setState('loading'); void load(); }} /></section></div>}
     {view === 'products' && <section className={own.sheet} role="dialog" aria-modal="true" aria-label="Produtos">
       <header><h2>{category || 'Todos os produtos'}</h2><button type="button" onClick={() => setView('main')}>Voltar</button></header>
       <div className={own.page}><section className={styles.shop} aria-label="Lista de produtos">

@@ -1,5 +1,9 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import { Noto_Sans } from 'next/font/google';
+
+// Baixada na publicação e servida pelo próprio sistema: funciona sem internet.
+const noto = Noto_Sans({ subsets: ['latin'], style: ['normal', 'italic'], axes: ['wdth'], variable: '--font-totem' });
 
 export const metadata: Metadata = {
   title: 'Autoatendimento',
@@ -11,4 +15,4 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#00591f' };
 
-export default function Layout({ children }: { children: ReactNode }) { return children; }
+export default function Layout({ children }: { children: ReactNode }) { return <div className={noto.variable}>{children}</div>; }
