@@ -9,14 +9,16 @@ import CustomerPasswordResetModal from './customer-password-reset-modal';
 
 type Row=Record<string,unknown>;
 type View='overview'|'clients'|'fiscal'|'pricing'|'updates'|'domains';
+/** Módulos que nascem desligados: só valem quando o ThorControl liga. */
+const OPT_IN_MODULES=new Set(['branches','digital_retail']);
 const MODULES=[
- ['people','Pessoas','Clientes, fornecedores e usuários'],['sales','Vendas','Operações, vendas e caixas'],['products','Produtos','Cadastro e ficha técnica'],['pricing','Tabela de Preços','Tabelas, promoções e ajustes'],['stock','Estoque','Movimentações, inventário e transferências'],['purchases','Compras','Entradas e compras'],['finance','Financeiro','Receber, pagar e conciliação'],['fiscal','Fiscal','NF-e e NFC-e'],['production','Produção','Cozinha e produção sob demanda'],['reports','Relatórios','Relatórios gerenciais'],['administration','Administrativo','Empresa, Matriz e configurações'],['branches','Lojas / Filiais','Libera unidades adicionais além da Matriz'],['integrations','Integrações','Integrações externas'],['support','Atendimento','Chamados e mensagens'],['pdv','ThorPDV','Frente de caixa Desktop'],
+ ['people','Pessoas','Clientes, fornecedores e usuários'],['sales','Vendas','Operações, vendas e caixas'],['products','Produtos','Cadastro e ficha técnica'],['pricing','Tabela de Preços','Tabelas, promoções e ajustes'],['stock','Estoque','Movimentações, inventário e transferências'],['purchases','Compras','Entradas e compras'],['finance','Financeiro','Receber, pagar e conciliação'],['fiscal','Fiscal','NF-e e NFC-e'],['production','Produção','Cozinha e produção sob demanda'],['reports','Relatórios','Relatórios gerenciais'],['administration','Administrativo','Empresa, Matriz e configurações'],['branches','Lojas / Filiais','Libera unidades adicionais além da Matriz'],['integrations','Integrações','Integrações externas'],['support','Atendimento','Chamados e mensagens'],['pdv','ThorPDV','Frente de caixa Desktop'],['digital_retail','Varejo Digital','Catálogo online com pedidos pelo WhatsApp'],
 ] as const;
 const money=(v:unknown)=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const text=(v:unknown)=>v==null?'':String(v);
 const num=(v:unknown)=>Number(v||0);
 const dt=(v:unknown)=>v?new Date(String(v)).toLocaleString('pt-BR'):'—';
-const allModules=()=>Object.fromEntries(MODULES.map(([k])=>[k,k==='branches'?false:true])) as Record<string,boolean>;
+const allModules=()=>Object.fromEntries(MODULES.map(([k])=>[k,!OPT_IN_MODULES.has(k)])) as Record<string,boolean>;
 const statusName:Record<string,string>={trial:'Teste',active:'Ativa',suspended:'Bloqueada',cancelled:'Cancelada',draft:'Rascunho',processing:'Processando',authorized:'Autorizada',rejected:'Rejeitada'};
 
 function normalized(r:Record<string,unknown>){return {clients:Array.isArray(r.clients)?r.clients as Row[]:[],fiscal:Array.isArray(r.fiscal)?r.fiscal as Row[]:[],pricing:(r.pricing&&typeof r.pricing==='object'?r.pricing:{}) as Row,summary:(r.summary&&typeof r.summary==='object'?r.summary:{}) as Row};}

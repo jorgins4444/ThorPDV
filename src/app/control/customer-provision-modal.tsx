@@ -8,8 +8,10 @@ const text=(v:unknown)=>v==null?'':String(v);
 const num=(v:unknown)=>Number(v||0);
 const digits=(v:string)=>v.replace(/\D/g,'');
 
+/** Módulos que nascem desligados: só valem quando o ThorControl liga. */
+const OPT_IN_MODULES=new Set(['branches','digital_retail']);
 const MODULES=[
- ['people','Pessoas','Clientes, fornecedores e usuários'],['sales','Vendas','Operações, vendas e caixas'],['products','Produtos','Cadastro e ficha técnica'],['pricing','Tabela de Preços','Tabelas, promoções e ajustes'],['stock','Estoque','Movimentações, inventário e transferências'],['purchases','Compras','Entradas e compras'],['finance','Financeiro','Receber, pagar e conciliação'],['fiscal','Fiscal','NF-e e NFC-e'],['production','Produção','Cozinha e produção sob demanda'],['reports','Relatórios','Relatórios gerenciais'],['administration','Administrativo','Empresa, Matriz e configurações'],['branches','Lojas / Filiais','Libera unidades adicionais além da Matriz'],['integrations','Integrações','Integrações externas'],['support','Atendimento','Chamados e mensagens'],['pdv','ThorPDV','Frente de caixa Desktop'],
+ ['people','Pessoas','Clientes, fornecedores e usuários'],['sales','Vendas','Operações, vendas e caixas'],['products','Produtos','Cadastro e ficha técnica'],['pricing','Tabela de Preços','Tabelas, promoções e ajustes'],['stock','Estoque','Movimentações, inventário e transferências'],['purchases','Compras','Entradas e compras'],['finance','Financeiro','Receber, pagar e conciliação'],['fiscal','Fiscal','NF-e e NFC-e'],['production','Produção','Cozinha e produção sob demanda'],['reports','Relatórios','Relatórios gerenciais'],['administration','Administrativo','Empresa, Matriz e configurações'],['branches','Lojas / Filiais','Libera unidades adicionais além da Matriz'],['integrations','Integrações','Integrações externas'],['support','Atendimento','Chamados e mensagens'],['pdv','ThorPDV','Frente de caixa Desktop'],['digital_retail','Varejo Digital','Catálogo online com pedidos pelo WhatsApp'],
 ] as const;
 
 const blank={
@@ -25,7 +27,7 @@ const errors:Record<string,string>={
 
 export default function CustomerProvisionModal({pricing,onClose,onCreated}:{pricing:Row;onClose:()=>void;onCreated:(result:Row)=>void}){
  const [form,setForm]=useState({...blank,management_user_limit:String(num(pricing.included_management_users)||5),pdv_terminal_limit:String(num(pricing.included_pdv_terminals)||1),branch_limit:String(num(pricing.included_branches)||1)});
- const [modules,setModules]=useState<Record<string,boolean>>(()=>Object.fromEntries(MODULES.map(([k])=>[k,k==='branches'?false:true])));
+ const [modules,setModules]=useState<Record<string,boolean>>(()=>Object.fromEntries(MODULES.map(([k])=>[k,!OPT_IN_MODULES.has(k)])));
  const [busy,setBusy]=useState(false);const [lookup,setLookup]=useState('');const [message,setMessage]=useState('');
  const monthly=useMemo(()=>{const base=num(pricing.base_erp_price),iu=num(pricing.included_management_users)||5,ip=num(pricing.included_pdv_terminals)||1,ib=num(pricing.included_branches)||1;const branchTotal=modules.branches?Math.max(Number(form.branch_limit||1),1):1;return base+Math.max(Number(form.management_user_limit||0)-iu,0)*num(pricing.extra_management_user_price)+Math.max(Number(form.pdv_terminal_limit||0)-ip,0)*num(pricing.extra_pdv_terminal_price)+Math.max(branchTotal-ib,0)*num(pricing.extra_branch_price)},[form.management_user_limit,form.pdv_terminal_limit,form.branch_limit,modules.branches,pricing]);
  function set(name:string,value:string){setForm(f=>({...f,[name]:value}));}

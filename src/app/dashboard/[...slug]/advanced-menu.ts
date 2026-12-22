@@ -52,6 +52,10 @@ export const advancedMenu: MenuGroup[] = [
     { label: 'Pedidos de Venda', href: '/dashboard/vendas/pedidos', module: 'sales' },
     { label: 'Devoluções', href: '/dashboard/vendas/devolucoes', module: 'sales', keywords: 'troca vale crédito' },
   ] }] },
+  { key: 'varejo-digital', label: 'Varejo Digital', icon: 'store', sections: [{ items: [
+    { label: 'Loja Online', href: '/dashboard/varejo-digital', module: 'digital_retail', keywords: 'catálogo ecommerce site vitrine whatsapp domínio' },
+    { label: 'Pedidos da Loja', href: '/dashboard/varejo-digital/pedidos', module: 'digital_retail', keywords: 'pedidos online whatsapp' },
+  ] }] },
   { key: 'produtos', label: 'Produtos', icon: 'package', sections: [
     { items: [
       { label: 'Produtos', href: '/dashboard/produtos', module: 'products', keywords: 'cadastro catálogo' },

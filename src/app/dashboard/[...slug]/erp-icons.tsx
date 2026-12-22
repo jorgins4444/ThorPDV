@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 
-export type ErpIconName = 'home' | 'cart' | 'package' | 'warehouse' | 'truck' | 'cash' | 'receipt' | 'users' | 'chart' | 'settings' | 'search' | 'chevronLeft' | 'chevronRight';
+export type ErpIconName = 'home' | 'cart' | 'package' | 'warehouse' | 'truck' | 'cash' | 'receipt' | 'users' | 'chart' | 'settings' | 'search' | 'store' | 'chevronLeft' | 'chevronRight';
 
 const paths: Record<ErpIconName, ReactElement> = {
   home: <><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/></>,
@@ -13,6 +13,7 @@ const paths: Record<ErpIconName, ReactElement> = {
   users: <><circle cx="9" cy="8" r="3.3"/><path d="M2.8 20c.5-3.6 3-5.6 6.2-5.6s5.7 2 6.2 5.6"/><path d="M15.5 4.9a3.2 3.2 0 0 1 0 6.2"/><path d="M17.8 14.6c1.9.6 3.1 2.4 3.4 5.4"/></>,
   chart: <><path d="M3.5 3.5v17h17"/><path d="M8 16v-4.5M12.5 16V7.5M17 16v-6.5"/></>,
   settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4.9a7.6 7.6 0 0 0-2.6-1.5L14 2.4h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.4l-2.4-.9-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4.9 2-3.4z"/></>,
+  store: <><path d="M4 9.5 5.5 4h13L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8"/><path d="M10 20v-4.5h4V20"/></>,
   search: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></>,
   chevronLeft: <path d="m15 6-6 6 6 6"/>,
   chevronRight: <path d="m9 6 6 6-6 6"/>,

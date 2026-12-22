@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '@/lib/supabase/config';
+import { moduleAllowed } from '@/lib/license-modules';
 import { encodeHeaderValue, resolveHostTenant, TENANT_NAME_HEADER, TENANT_SUBDOMAIN_HEADER, type HostTenant } from '@/lib/tenant/host';
 
 const SESSION_COOKIE = 'thorpdv_test_session';
@@ -11,6 +12,7 @@ type LicenseInfo = { ok?: boolean; status?: string; modules?: Record<string, boo
 function licensedModule(pathname: string) {
   if (/^\/dashboard\/(clientes|fornecedores|perfis-pdv|usuarios-pdv|perfis-adm|usuarios-adm)/.test(pathname)) return 'people';
   if (pathname.startsWith('/dashboard/vendas')) return 'sales';
+  if (pathname.startsWith('/dashboard/varejo-digital')) return 'digital_retail';
   if (/^\/dashboard\/(produtos|grupos|classes|modificadores)/.test(pathname)) return 'products';
   if (pathname.startsWith('/dashboard/tabelas-precos') || pathname.startsWith('/dashboard/promocoes')) return 'pricing';
   if (pathname.startsWith('/dashboard/estoque/producao')) return 'production';
@@ -66,6 +68,12 @@ export async function proxy(request: NextRequest) {
     return NextResponse.rewrite(new URL('/base-nao-encontrada', request.url), { status: 404 });
   }
 
+  // Endereço de uma loja do Varejo Digital: a página inicial é a vitrine; o resto do Thor Gestão não abre aqui.
+  if (tenant.kind === 'store') {
+    if (pathname === '/') return NextResponse.rewrite(new URL(`/loja/${tenant.slug}`, request.url), { request: { headers: requestHeaders } });
+    return redirectTo(request, '/');
+  }
+
   if (tenant.kind === 'tenant') {
     requestHeaders.set(TENANT_NAME_HEADER, encodeHeaderValue(tenant.name));
     requestHeaders.set(TENANT_SUBDOMAIN_HEADER, tenant.subdomain);
@@ -116,8 +124,8 @@ export async function proxy(request: NextRequest) {
     if (!hasSupabaseUser && hasTempSession && mustChangePassword) return redirectTo(request, '/change-password');
     if (moduleKey && token && hasTempSession) {
       const active = license?.ok && (license.status === 'active' || license.status === 'trial');
-      // Mesma regra do menu: só bloqueia o módulo marcado como desligado.
-      if (!active || license?.modules?.[moduleKey] === false) return redirectTo(request, '/dashboard', { license_blocked: moduleKey });
+      // Mesma regra do menu (src/lib/license-modules.ts).
+      if (!active || !moduleAllowed(license?.modules, moduleKey)) return redirectTo(request, '/dashboard', { license_blocked: moduleKey });
     }
   }
 
