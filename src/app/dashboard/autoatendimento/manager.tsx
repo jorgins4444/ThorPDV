@@ -1,12 +1,9 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- desenhos do modelo e fotos do cadastro */
 
-import Link from 'next/link';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ART } from '../../autoatendimento/art';
 import { imagePath, KIOSK_THEMES, KIOSK_VERSION } from '@/lib/totem/self-service';
-import { logout } from '../actions';
-import { useErpShell } from '../[...slug]/erp-shell-frame';
 import { selfServiceGet, selfServiceKioskCommand, selfServiceKioskSave, selfServiceSettingsSave } from './actions';
 import { CategoriesPage, CategoriesPanel } from './categories';
 import { Mark } from './marks';
@@ -35,7 +32,6 @@ export function Tick({ checked, onChange, children, round = false }: { checked: 
 }
 
 export function Manager() {
-  const shell = useErpShell();
   const [page, setPage] = useState<PageCode>('inicio');
   const [category, setCategory] = useState('');
   const [data, setData] = useState<Data | null>(null);
@@ -90,22 +86,13 @@ export function Manager() {
   const kioskPanel = ready && <KioskPanel kiosk={kiosk} kiosks={data.kiosks} busy={busy} run={run} now={now} onPick={setPicked} onCopy={copy} onCode={kioskCode} />;
   const old_ = Boolean(data && !data.manager);
 
-  return <div className={css.shell} data-thor-feedback-ui="true">
-    <aside className={css.side}>
-      <div className={css.brand}><Mark name="cart" size={76} /><b>Autoatendimento</b><span>Gerenciador</span></div>
-      <nav aria-label="Gerenciador do totem">
-        {PAGES.map(([id, label, mark]) => <button key={id} type="button" className={page === id ? css.now : ''} aria-current={page === id ? 'page' : undefined} onClick={() => go(id)}><Mark name={mark} size={28} />{label}</button>)}
-        <Link href="/dashboard" prefetch={false}><Mark name="back" size={26} />Thor Gestão</Link>
-      </nav>
-      <img className={css.shop} src="/icons/gerenciador-loja.webp" alt="Tecnologia que facilita suas vendas!" />
-      <div className={css.who}><Mark name="user" size={34} /><span><b>{shell?.identity?.companyName ?? 'Minha empresa'}</b><small>{shell?.identity?.email ?? 'Administrador'}</small></span></div>
-      <form action={logout}><button type="submit" className={css.leave}><Mark name="out" size={22} />Sair</button></form>
-    </aside>
-
-    <main className={css.body}>
-      <header className={css.hero}><Mark name="gear" size={50} /><div><h1>Gerenciador do Totem de Autoatendimento</h1><p>Configure e personalize seu totem de vendas</p></div>
-        <div className={css.state}><b data-tone={live ? 'good' : 'bad'}>{live ? 'Sistema Online' : 'Sem conexão'}</b><span>{now ? now.toLocaleString('pt-BR').replace(',', '') : ' '}</span></div>
-        <button type="button" className={css.again} disabled={busy} onClick={() => { setNote(''); setError(''); void load(true); }} aria-label="Atualizar a tela"><Mark name="sync" size={26} /></button></header>
+  return <div className={css.shell} data-own-style="content" data-thor-feedback-ui="true">
+    <div className={css.body}>
+      <div className={css.menu}>
+        <nav aria-label="Seções do autoatendimento">{PAGES.map(([id, label, mark]) => <button key={id} type="button" className={page === id ? css.now : ''} aria-current={page === id ? 'page' : undefined} onClick={() => go(id)}><Mark name={mark} size={20} />{label}</button>)}</nav>
+        <div className={css.state}><b data-tone={live ? 'good' : 'bad'}>{live ? 'Sistema Online' : 'Sem conexão'}</b><span>{now ? now.toLocaleString('pt-BR').replace(',', '') : '\u00a0'}</span></div>
+        <button type="button" className={css.again} disabled={busy} onClick={() => { setNote(''); setError(''); void load(true); }} aria-label="Atualizar a tela"><Mark name="sync" size={22} /></button>
+      </div>
 
       {old_ && <p className={css.warn} role="alert">Para usar as categorias, os temas, o bloqueio e os relatórios, aplique no banco a migração <b>20261230100000_self_service_manager.sql</b>.</p>}
       {error && <p className={css.bad} role="alert">{error}</p>}
@@ -136,7 +123,7 @@ export function Manager() {
         {page === 'configuracoes' && <div className={css.split}><TextsPanel {...parts} /><div className={css.pile}><LookPanel {...parts} /><SafePanel {...parts} /></div></div>}
         {page === 'relatorios' && <ReportsPage orders={data.orders} run={run} busy={busy} />}
       </>}
-    </main>
+    </div>
   </div>;
 }
 

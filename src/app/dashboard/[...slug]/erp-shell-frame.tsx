@@ -36,8 +36,8 @@ const LICENSE_CACHE_KEY = 'thor:license:modules:v2';
 const LICENSE_CACHE_TTL = 5 * 60 * 1000;
 const COLLAPSED_KEY = 'thor:sidebar:collapsed';
 const FOCUS_ROUTES = ['/dashboard/vendas/nova'];
-/** Sem o menu do sistema: impressão e o gerenciador do totem, que tem menu próprio. */
-const BARE_ROUTES = ['/dashboard/financeiro/boleto/', '/dashboard/autoatendimento'];
+/** Rotas de impressão que não devem mostrar o menu. */
+const BARE_ROUTES = ['/dashboard/financeiro/boleto/'];
 const prefetchedRoutes = new Set<string>();
 
 function pathMatches(activePath: string, href: string) {
