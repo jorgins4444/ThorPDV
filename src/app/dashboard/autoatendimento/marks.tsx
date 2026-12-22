@@ -5,6 +5,7 @@ const P: Record<string, React.ReactNode> = {
   box: <path d="M12 1 2 5.8l10 4.7 10-4.7ZM1.5 7.6v10.6l9.5 4.6V12.1Zm21 0L13 12.1v10.7l9.5-4.6Z" />,
   list: <path d="M1 3h5v4H1Zm7 0h15v4H8ZM1 10h5v4H1Zm7 0h15v4H8ZM1 17h5v4H1Zm7 0h15v4H8Z" />,
   pay: <path d="M3 4h18a2 2 0 0 1 2 2v2H1V6a2 2 0 0 1 2-2ZM1 11h22v7a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2Zm3 4v2h6v-2Z" />,
+  till: <path fillRule="evenodd" d="M7 1h10v4h-4v2h6l3 9v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5l3-9h6V5H7Zm0 9-1.300 5h12.600L17 10Zm2 8v2h6v-2Z" />,
   gear: <path fillRule="evenodd" d="m10 1-.6 3-2 .8L4.9 3.2 2.2 5.9l1.6 2.5-.8 2L0 11v3l3 .6.8 2-1.6 2.5 2.7 2.7 2.5-1.6 2 .8.6 3h4l.6-3 2-.8 2.5 1.6 2.7-2.7-1.6-2.5.8-2 3-.6v-3l-3-.6-.8-2 1.6-2.5-2.7-2.7-2.5 1.6-2-.8L14 1Zm2 7.5a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z" />,
   chart: <path d="M1 9h4v13H1Zm6-6h4v19H7Zm6 9h4v10h-4Zm6-5h4v15h-4Z" />,
   power: <path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" d="M12 2v10M6.500 5.500a8.500 8.500 0 1 0 11 0" />,

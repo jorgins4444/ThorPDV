@@ -38,7 +38,8 @@ export function SaleCashOpen({state,forSale,onClose,onOpened,onCloseOld}:{state:
     let active=true;
     void erpLoad('pos_registers').then(r=>{
       if(!active)return;
-      const rows=r.data.filter(x=>x.active!==false);
+      // O terminal do totem de autoatendimento tem caixa próprio, aberto no módulo dele.
+      const rows=r.data.filter(x=>x.active!==false&&!/^TMT-\d+$/.test(str(x.code)));
       setRegisters(rows);setRegister(str(rows[0]?.id));
       if(!r.ok)setError('Não foi possível carregar os PDVs.');
     }).catch(()=>{if(active){setRegisters([]);setError('Não foi possível carregar os PDVs.');}});

@@ -23,6 +23,11 @@ export async function selfServiceKioskCommand(id: string, action: 'block' | 'unb
 export async function selfServiceOrderCancel(id: string) { return call('erp_self_service_order_cancel', { p_order: id }); }
 export async function selfServiceReport(from: string, to: string) { return manager('erp_self_service_report', { p_from: from, p_to: to }); }
 
+/* Caixa próprio do totem. O fechamento usa a mesma conferência dos outros caixas. */
+const cash = (name: string, args: Record<string, unknown>) => newer(name, args, 'cash_migration_missing');
+export async function selfServiceCash() { return cash('erp_self_service_cash', {}); }
+export async function selfServiceCashOpen(kiosk: string, opening: number) { return cash('erp_self_service_cash_open', { p_kiosk: kiosk, p_opening: opening }); }
+
 /* Categorias do totem: existem só aqui, sem mexer nos grupos do cadastro de produtos. */
 export async function selfServiceCategorySave(payload: Record<string, unknown>) { return manager('erp_self_service_category_save', { p_payload: payload }); }
 export async function selfServiceCategoryDelete(id: string) { return manager('erp_self_service_category_delete', { p_category: id }); }

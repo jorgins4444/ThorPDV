@@ -16,6 +16,12 @@ test('comprovante traz as duas formas e avisa que falta pagar', () => {
   assert.ok(body.includes('Cartão de Crédito'.padEnd(37) + 'R$ 9,98'));
   assert.ok(body.some(r => r.includes('AGUARDANDO PAGAMENTO')));
 });
+test('venda finalizada no totem não manda pagar no caixa', () => {
+  const t = ticket({ sale: true, number: 1234, message: 'Obrigado pela compra!' });
+  assert.ok(t.head.at(-1).trim() === 'VENDA');
+  assert.ok(!t.body.some(r => r.includes('AGUARDANDO')));
+  assert.ok(t.body.some(r => r.includes('Documento sem valor fiscal')));
+});
 test('forma sem valor digitado recebe o que falta, sem perder centavo', () => {
   assert.deepEqual(splitAmounts(19.99, [null, null]), { amounts: [9.99, 10], left: 0, ok: true });
   assert.deepEqual(splitAmounts(10, [null, null, null]).amounts, [3.33, 3.33, 3.34]);

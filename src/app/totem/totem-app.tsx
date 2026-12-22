@@ -235,7 +235,7 @@ export function TotemApp() {
     <header className={styles.bar}>
       <div className={styles.brand}><b className={styles.bolt}>ϟ</b><span><strong>{snapshot.branch || 'Thor Totem'}</strong><small>{snapshot.operator}{snapshot.cash?.pos ? ` · ${snapshot.cash.pos}` : ''}</small></span></div>
       <div className={styles.barRight}>
-        {snapshot.selfService && <button type="button" className={styles.barBtn} aria-label={`Pedidos do autoatendimento: ${orders.length}`} onClick={() => setSheet({ kind: 'orders' })}><SaleIcon.bag size={22} /><span>Pedidos</span>{orders.length > 0 && <i>{orders.length}</i>}</button>}
+        {snapshot.selfService && orders.length > 0 && <button type="button" className={styles.barBtn} aria-label={`Pedidos do autoatendimento: ${orders.length}`} onClick={() => setSheet({ kind: 'orders' })}><SaleIcon.bag size={22} /><span>Pedidos</span><i>{orders.length}</i></button>}
         <button type="button" className={`${styles.net} ${connected ? styles.netOk : styles.netOff}`} onClick={() => setSheet({ kind: 'queue' })}>
           <u aria-hidden="true" />{t.needLogin ? 'Entrar de novo' : connected ? 'Online' : 'Sem internet'}{waiting.length > 0 && <i className={rejected.length ? styles.alarm : ''}>{waiting.length}</i>}
         </button>

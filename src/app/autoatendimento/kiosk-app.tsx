@@ -14,10 +14,10 @@ import { ART } from './art';
 import own from './kiosk.module.css';
 
 type Settings = { title: string; welcome: string; finish_message: string; ask_name: boolean; ask_document: boolean; idle_seconds: number; theme: string; show_logo: boolean; logo_id: string | null; show_categories: boolean; show_promotions: boolean; print_ticket: boolean; allow_anonymous: boolean };
-type Store = { products: TotemProduct[]; methods: { code: string; name: string }[]; settings: Settings; kiosk: string; categories?: TotemCategory[]; hasPin?: boolean; /** Quantas formas o banco aceita no mesmo pedido. Zero: não divide. */ splitMax?: number };
+type Store = { products: TotemProduct[]; methods: { code: string; name: string }[]; settings: Settings; kiosk: string; categories?: TotemCategory[]; hasPin?: boolean; /** Quantas formas o banco aceita no mesmo pedido. Zero: não divide. */ splitMax?: number; /** O totem finaliza a venda no próprio caixa. Falso: banco antigo, paga no balcão. */ direct?: boolean };
 type View = 'main' | 'products' | 'confirm' | 'split' | 'leave' | 'done';
 type Hit = { product?: TotemProduct; text: string; at: number };
-type State = 'loading' | 'activate' | 'closed' | 'blocked' | 'offline' | 'ready';
+type State = 'loading' | 'activate' | 'closed' | 'till' | 'blocked' | 'offline' | 'ready';
 const SAVED = 'kiosk';
 const REFRESH = 60_000;
 const HIT_MS = 4000;
@@ -30,15 +30,17 @@ const ALL = '*';
 const DEFAULTS: Settings = { title: '', welcome: 'Toque para começar seu pedido', finish_message: 'Leve este número ao caixa para pagar e retirar.', ask_name: true, ask_document: true, idle_seconds: 90, theme: 'verde', show_logo: true, logo_id: null, show_categories: true, show_promotions: true, print_ticket: true, allow_anonymous: true };
 /** Mostrado por trás do pedido de código, antes de o aparelho ser ativado. */
 const DEMO: Store = { products: [], methods: [{ code: 'pix', name: 'PIX' }, { code: 'credit_card', name: 'Cartão' }], settings: { ...DEFAULTS, title: 'Sua loja' }, kiosk: '' };
+const THANKS = 'Obrigado pela compra!';
 const ORDER_ERRORS: Record<string, string> = {
-  offline: 'Estamos sem conexão. Seu pedido continua aqui: tente de novo em instantes ou vá ao caixa.',
-  server_unavailable: 'O sistema não respondeu. Seu pedido continua aqui: tente de novo em instantes ou vá ao caixa.',
+  offline: 'Estamos sem conexão. Seu carrinho continua aqui: tente de novo em instantes ou vá ao caixa.',
+  server_unavailable: 'O sistema não respondeu. Seu carrinho continua aqui: tente de novo em instantes ou vá ao caixa.',
   payment_method_not_allowed: 'Esta forma de pagamento não está disponível. Escolha outra.',
   invalid_consumer_document: 'Confira o CPF informado.',
   consumer_document_required: 'Informe o CPF para concluir o pedido.',
   payments_total_changed: 'O preço de um produto mudou. Divida o pagamento de novo.',
   invalid_payments: 'Divida o pagamento de novo.',
-  too_many_orders: 'Muitos pedidos seguidos neste totem. Aguarde um pouco ou vá ao caixa.',
+  kiosk_sale_failed: 'Não foi possível finalizar a compra. Nada foi gravado: tente de novo ou chame um atendente.',
+  too_many_orders: 'Muitas compras seguidas neste totem. Aguarde um pouco ou vá ao caixa.',
 };
 
 export function KioskApp({ version = '' }: { version?: string }) {
@@ -87,6 +89,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
         else if (!has.current) setState('offline');
         return;
       }
+      if (!after && r.direct === true && r.cash_open !== true) { setState('till'); return; }
       head ??= r;
       products.push(...((r.data as Record<string, unknown>[]) ?? []).map(p => ({ ...(p as unknown as TotemProduct), price: num(p.price), stock: num(p.stock) })));
       after = String(r.next ?? '');
@@ -96,7 +99,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
       products: products.filter(p => p.price > 0).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
       methods: ((head?.methods as Store['methods']) ?? []).filter(m => SELF_SERVICE_METHODS.has(m.code)),
       settings: { ...DEFAULTS, ...((head?.settings as Partial<Settings>) ?? {}) }, kiosk: String(head?.kiosk ?? ''),
-      categories: (head?.categories as TotemCategory[]) ?? [], hasPin: head?.has_pin === true, splitMax: num(head?.split_max) || (head?.split === true ? 2 : 0),
+      categories: (head?.categories as TotemCategory[]) ?? [], hasPin: head?.has_pin === true, splitMax: num(head?.split_max) || (head?.split === true ? 2 : 0), direct: head?.direct === true,
     };
     stale.current ||= Boolean(version && head?.versao && head.versao !== version);
     renewed.current = true;
@@ -209,9 +212,9 @@ export function KioskApp({ version = '' }: { version?: string }) {
     const items = Array.isArray(r.items) ? (r.items as Record<string, unknown>[]).map(i => ({ name: String(i.name), quantity: num(i.quantity), price: num(i.price), total: num(i.total) }))
       : lines.map(l => ({ name: l.p.name, quantity: l.quantity, price: l.p.price, total: round2(l.quantity * l.p.price) }));
     return {
-      number: num(r.number), total: sum, items, title: store?.settings.title || store?.kiosk || 'Autoatendimento', kiosk: store?.kiosk, date: new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }),
+      number: num(r.sale_number) || num(r.number), sale: num(r.sale_number) > 0, total: sum, items, title: store?.settings.title || store?.kiosk || 'Autoatendimento', kiosk: store?.kiosk, date: new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }),
       customer: name.trim(), document: documentDigits ? fmtDocument(documentDigits) : '', payments: (both ?? [{ method, amount: sum }]).map(p => ({ name: label(p.method), amount: p.amount })),
-      message: store?.settings.finish_message || DEFAULTS.finish_message,
+      message: farewell(store),
     };
   }
 
@@ -222,7 +225,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
     const r = await api('/api/autoatendimento/pedido', { id: requestId.current, items: lines.map(l => ({ product_id: l.p.id, quantity: l.quantity })), payment_method: both?.[0].method ?? method, ...(both ? { payments: both } : {}), customer_name: name.trim(), consumer_document: documentDigits });
     setSending(false);
     if (r.ok) { setDone(ticketOf(r)); setView('done'); void load(); return; }
-    if (r.error === 'kiosk_not_found' || r.error === 'module_disabled' || r.error === 'kiosk_blocked') { reset(); void load(); return; }
+    if (r.error === 'kiosk_not_found' || r.error === 'module_disabled' || r.error === 'kiosk_blocked' || r.error === 'kiosk_cash_closed') { reset(); void load(); return; }
     if (!r.retry) requestId.current = '';
     if (r.error === 'insufficient_stock' || r.error === 'product_unavailable') {
       const id = String(r.product_id ?? ''); const left = Math.floor(num(r.available));
@@ -231,9 +234,10 @@ export function KioskApp({ version = '' }: { version?: string }) {
       setView('main'); void load(); return;
     }
     if (r.error === 'payments_total_changed' || r.error === 'invalid_payments') { setSplit(null); setError(ORDER_ERRORS[r.error]); setView('main'); void load(); return; }
-    setError(ORDER_ERRORS[String(r.error)] ?? 'Não foi possível enviar o pedido. Tente de novo ou vá ao caixa.');
+    setError(ORDER_ERRORS[String(r.error)] ?? 'Não foi possível concluir. Tente de novo ou vá ao caixa.');
   }
 
+  const direct = store?.direct === true;
   const printing = view === 'done' && Boolean(done) && Boolean(store?.settings.print_ticket);
   useEffect(() => { if (printing) window.print(); }, [printing]);
 
@@ -243,15 +247,15 @@ export function KioskApp({ version = '' }: { version?: string }) {
   if (!shown || (state !== 'ready' && !activating)) return <main className={root} data-theme={store?.settings.theme} data-thor-feedback-ui="true"><div className={styles.center}>
     <b className={styles.bolt}>ϟ</b>
     <h1>{state === 'loading' ? 'Preparando...' : state === 'blocked' ? 'Totem em pausa' : 'Autoatendimento fechado'}</h1>
-    {state !== 'loading' && <p>{state === 'offline' ? 'Sem conexão no momento. Por favor, faça seu pedido no caixa.' : 'Por favor, faça seu pedido no caixa.'}</p>}
+    {state !== 'loading' && <p>{state === 'offline' ? 'Sem conexão no momento. Por favor, vá ao caixa.' : 'Por favor, vá ao caixa.'}</p>}
   </div></main>;
 
   const { settings, methods } = shown;
   if (view === 'done' && done) return <main className={root} data-theme={store?.settings.theme} data-thor-feedback-ui="true"><div className={styles.center} role="status">
-    <p className={own.lead}>Seu pedido é o número</p><strong className={own.ticket}>{done.number}</strong>
+    <p className={own.lead}>{done.sale ? 'Compra finalizada. Venda número' : 'Seu pedido é o número'}</p><strong className={own.ticket}>{done.number}</strong>
     <p className={styles.bigSum}>{money(done.total)}</p>
-    <h1>{settings.finish_message || DEFAULTS.finish_message}</h1>
-    {done.payments.length > 1 && <p className={own.lead}>{done.payments.map(p => `${p.name} ${money(p.amount)}`).join(' + ')}</p>}
+    <h1>{done.message}</h1>
+    {(done.sale || done.payments.length > 1) && <p className={own.lead}>{done.payments.map(p => `${p.name} ${money(p.amount)}`).join(' + ')}</p>}
     {settings.print_ticket && <><Slip ticket={done} /><button type="button" className={styles.soft} onClick={() => window.print()}>Imprimir de novo</button></>}
     <button type="button" className={styles.go} onClick={reset}>Concluir</button>
   </div></main>;
@@ -340,21 +344,27 @@ export function KioskApp({ version = '' }: { version?: string }) {
       <footer className={own.foot}><p><span>{count} {count === 1 ? 'item' : 'itens'}</span><b>{money(total)}</b></p><button type="button" className={styles.go} onClick={() => setView('main')}>Ver carrinho</button></footer>
     </section>}
 
-    {view === 'confirm' && <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="Confirmar pedido">
-      <header><h2>Confirmar pedido</h2><button type="button" disabled={sending} onClick={() => { setError(''); setView('main'); }} aria-label="Fechar">×</button></header>
+    {view === 'confirm' && <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label={direct ? 'Finalizar compra' : 'Confirmar pedido'}>
+      <header><h2>{direct ? 'Finalizar compra' : 'Confirmar pedido'}</h2><button type="button" disabled={sending} onClick={() => { setError(''); setView('main'); }} aria-label="Fechar">×</button></header>
       <p className={own.recap}><span>{count} {count === 1 ? 'item' : 'itens'} • {parts ?? label(method)}</span><b>{money(total)}</b></p>
       {settings.ask_name && <label className={own.name}>Seu nome (opcional)<input value={name} maxLength={60} onChange={e => setName(e.target.value)} autoComplete="off" /></label>}
       {(settings.ask_document || needDocument) && <div className={own.doc}><span>CPF na nota ({needDocument ? 'obrigatório' : 'opcional'})<b>{documentDigits ? fmtDocument(documentDigits) : 'Não informado'}</b></span><button type="button" className={styles.soft} onClick={() => documentDigits ? setDocumentDigits('') : setAskDoc(true)}>{documentDigits ? 'Remover' : 'Informar'}</button></div>}
-      <p className={styles.hint}>Você recebe um número e paga no caixa.</p>
+      <p className={styles.hint}>{direct ? 'Faça o pagamento e toque em Finalizar compra.' : 'Você recebe um número e paga no caixa.'}</p>
       {error && <p className={styles.bad} role="alert">{error}</p>}
-      <button type="button" className={styles.go} disabled={sending || (needDocument && !documentDigits)} onClick={() => void send()}>{sending ? 'Enviando...' : 'Confirmar'}</button>
+      <button type="button" className={styles.go} disabled={sending || (needDocument && !documentDigits)} onClick={() => void send()}>{direct ? sending ? 'Finalizando...' : 'Finalizar compra' : sending ? 'Enviando...' : 'Confirmar'}</button>
     </section></div>}
     {view === 'split' && <SplitPay methods={methods} max={maxParts} total={total} parts={both} onClose={() => setView('main')} onDone={next => { setMethod(''); setCardOpen(false); setSplit({ total, parts: next }); setView('main'); }} />}
     {view === 'leave' && <div className={styles.veil} role="presentation"><section className={styles.panel} role="alertdialog" aria-modal="true" aria-label="Voltar ao início?"><h2>Voltar ao início?</h2><p className={styles.hint}>Seu carrinho será esvaziado.</p><div className={styles.rowBtns}><button type="button" className={styles.soft} onClick={() => setView('main')}>Continuar comprando</button><button type="button" className={styles.danger} onClick={reset}>Esvaziar e voltar</button></div></section></div>}
     {askDoc && <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="CPF na nota"><header><h2>CPF na nota</h2><button type="button" onClick={() => setAskDoc(false)} aria-label="Fechar">×</button></header><DocumentPad label="Confirmar" onDone={d => { setDocumentDigits(d); setAskDoc(false); }} /></section></div>}
     {service && <Service onClose={() => setService(false)} />}
-    {warn && <div className={styles.veil} role="presentation"><section className={styles.panel} role="alertdialog" aria-modal="true" aria-label="Ainda está aí?"><h2>Ainda está aí?</h2><p className={styles.hint}>Seu pedido será apagado em alguns segundos.</p><button type="button" className={styles.go} onClick={() => setWarn(false)}>Continuar meu pedido</button></section></div>}
+    {warn && <div className={styles.veil} role="presentation"><section className={styles.panel} role="alertdialog" aria-modal="true" aria-label="Ainda está aí?"><h2>Ainda está aí?</h2><p className={styles.hint}>Seu carrinho será esvaziado em alguns segundos.</p><button type="button" className={styles.go} onClick={() => setWarn(false)}>Continuar comprando</button></section></div>}
   </main>;
+}
+
+/** Texto do fim da compra. Com a venda direta, o texto antigo que manda ao caixa não vale mais. */
+function farewell(store: Store | null) {
+  const text = store?.settings.finish_message || (store?.direct ? THANKS : DEFAULTS.finish_message);
+  return store?.direct && text === DEFAULTS.finish_message ? THANKS : text;
 }
 
 /** Comprovante de 44 colunas. Só aparece no papel, do tamanho exato do texto, para o rolo não sobrar. */

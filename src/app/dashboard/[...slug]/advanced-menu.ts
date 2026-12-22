@@ -54,7 +54,7 @@ export const advancedMenu: MenuGroup[] = [
     { label: 'Devoluções', href: '/dashboard/vendas/devolucoes', module: 'sales', keywords: 'troca vale crédito' },
   ] }] },
   { key: 'autoatendimento', label: 'Autoatendimento', icon: 'store', sections: [{ items: [
-    { label: 'Totens e Pedidos', href: '/dashboard/autoatendimento', module: 'self_service', keywords: 'totem quiosque cliente sozinho senha' },
+    { label: 'Totens e Caixa', href: '/dashboard/autoatendimento', module: 'self_service', keywords: 'totem quiosque cliente sozinho senha' },
   ] }] },
   { key: 'varejo-digital', label: 'Varejo Digital', icon: 'store', sections: [{ items: [
     { label: 'Loja Online', href: '/dashboard/varejo-digital', module: 'digital_retail', keywords: 'catálogo ecommerce site vitrine whatsapp domínio' },
