@@ -35,6 +35,7 @@ export function useErpShell() {
 const LICENSE_CACHE_KEY = 'thor:license:modules:v2';
 const LICENSE_CACHE_TTL = 5 * 60 * 1000;
 const COLLAPSED_KEY = 'thor:sidebar:collapsed';
+const FOCUS_ROUTES = ['/dashboard/vendas/nova'];
 /** Rotas de impressão que não devem mostrar o menu. */
 const BARE_ROUTES = ['/dashboard/financeiro/boleto/'];
 const prefetchedRoutes = new Set<string>();
@@ -223,15 +224,24 @@ export function ErpShellFrame({ identity, children }: { identity: ErpIdentity | 
   const breadcrumb = useMemo(() => findBreadcrumb([...visibleMenu, visibleSettings], activeHref), [visibleMenu, visibleSettings, activeHref]);
 
   // Menu recolhido: lido depois de montar para não divergir do HTML do servidor.
-  const [collapsed, setCollapsed] = useState(false);
-  useEffect(() => { try { setCollapsed(localStorage.getItem(COLLAPSED_KEY) === '1'); } catch {} }, []);
+  const [savedCollapsed, setSavedCollapsed] = useState(false);
+  useEffect(() => { try { setSavedCollapsed(localStorage.getItem(COLLAPSED_KEY) === '1'); } catch {} }, []);
+  // Telas de caixa (Nova Venda) abrem com o menu recolhido para dar espaço ao PDV.
+  // Expandir ali vale só para a visita atual e não muda a preferência salva.
+  const focusRoute = FOCUS_ROUTES.some(route => pathname.startsWith(route));
+  const [focusExpanded, setFocusExpanded] = useState<{ path: string; open: boolean } | null>(null);
+  const collapsed = focusRoute ? !(focusExpanded?.path === pathname && focusExpanded.open) : savedCollapsed;
   const toggleCollapsed = useCallback(() => {
-    setCollapsed(value => {
+    if (focusRoute) {
+      setFocusExpanded(current => ({ path: pathname, open: !(current?.path === pathname && current.open) }));
+      return;
+    }
+    setSavedCollapsed(value => {
       const next = !value;
       try { localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0'); } catch {}
       return next;
     });
-  }, []);
+  }, [focusRoute, pathname]);
 
   const [openGroup, setOpenGroup] = useState<string | null>(activeGroup);
   useEffect(() => { if (activeGroup) setOpenGroup(activeGroup); }, [activeGroup]);
