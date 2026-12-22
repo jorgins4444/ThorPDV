@@ -3,18 +3,19 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SaleIcon } from '../dashboard/[...slug]/sale-icons';
-import { DocumentPad, NumberPad, photoOf } from '../totem/number-pad';
+import { DocumentPad, NumberPad, padDigits, padNumber, padText, photoOf } from '../totem/number-pad';
 import { api, kvDelete, kvGet, kvSet, newId, registerTotemWorker } from '@/lib/totem/store';
 import { fmtDocument } from '@/lib/br-document';
 import { filterProducts, findByCode, money, plain, num, round2, SELF_SERVICE_METHODS, type TotemProduct } from '@/lib/totem/rules';
+import { buildTicket, splitTotal, TICKET_MM, ticketHeight, type SplitPayment, type Ticket } from '@/lib/totem/ticket';
 import { buildShelves, imagePath, KIOSK_VERSION, type Shelf, type TotemCategory } from '@/lib/totem/self-service';
 import styles from '../totem/totem.module.css';
 import { ART } from './art';
 import own from './kiosk.module.css';
 
 type Settings = { title: string; welcome: string; finish_message: string; ask_name: boolean; ask_document: boolean; idle_seconds: number; theme: string; show_logo: boolean; logo_id: string | null; show_categories: boolean; show_promotions: boolean; print_ticket: boolean; allow_anonymous: boolean };
-type Store = { products: TotemProduct[]; methods: { code: string; name: string }[]; settings: Settings; kiosk: string; categories?: TotemCategory[]; hasPin?: boolean };
-type View = 'main' | 'products' | 'confirm' | 'leave' | 'done';
+type Store = { products: TotemProduct[]; methods: { code: string; name: string }[]; settings: Settings; kiosk: string; categories?: TotemCategory[]; hasPin?: boolean; /** O banco aceita pedido em duas formas. */ split?: boolean };
+type View = 'main' | 'products' | 'confirm' | 'split' | 'leave' | 'done';
 type Hit = { product?: TotemProduct; text: string; at: number };
 type State = 'loading' | 'activate' | 'closed' | 'blocked' | 'offline' | 'ready';
 const SAVED = 'kiosk';
@@ -26,7 +27,7 @@ const SCAN_GAP_MS = 120;
 /** Segurar o logo por este tempo abre o menu de serviço, protegido por senha. */
 const HOLD_MS = 2500;
 const ALL = '*';
-const DEFAULTS: Settings = { title: '', welcome: 'Toque para começar seu pedido', finish_message: 'Leve este número ao caixa para pagar e retirar.', ask_name: true, ask_document: true, idle_seconds: 90, theme: 'verde', show_logo: true, logo_id: null, show_categories: true, show_promotions: true, print_ticket: false, allow_anonymous: true };
+const DEFAULTS: Settings = { title: '', welcome: 'Toque para começar seu pedido', finish_message: 'Leve este número ao caixa para pagar e retirar.', ask_name: true, ask_document: true, idle_seconds: 90, theme: 'verde', show_logo: true, logo_id: null, show_categories: true, show_promotions: true, print_ticket: true, allow_anonymous: true };
 /** Mostrado por trás do pedido de código, antes de o aparelho ser ativado. */
 const DEMO: Store = { products: [], methods: [{ code: 'pix', name: 'PIX' }, { code: 'credit_card', name: 'Cartão' }], settings: { ...DEFAULTS, title: 'Sua loja' }, kiosk: '' };
 const ORDER_ERRORS: Record<string, string> = {
@@ -35,6 +36,8 @@ const ORDER_ERRORS: Record<string, string> = {
   payment_method_not_allowed: 'Esta forma de pagamento não está disponível. Escolha outra.',
   invalid_consumer_document: 'Confira o CPF informado.',
   consumer_document_required: 'Informe o CPF para concluir o pedido.',
+  payments_total_changed: 'O preço de um produto mudou. Divida o pagamento de novo.',
+  invalid_payments: 'Divida o pagamento de novo.',
   too_many_orders: 'Muitos pedidos seguidos neste totem. Aguarde um pouco ou vá ao caixa.',
 };
 
@@ -51,9 +54,10 @@ export function KioskApp({ version = '' }: { version?: string }) {
   const [documentDigits, setDocumentDigits] = useState('');
   const [askDoc, setAskDoc] = useState(false);
   const [method, setMethod] = useState('');
+  const [split, setSplit] = useState<{ total: number; parts: SplitPayment[] } | null>(null);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
-  const [done, setDone] = useState<{ number: number; total: number } | null>(null);
+  const [done, setDone] = useState<Ticket | null>(null);
   const [warn, setWarn] = useState(false);
   const [service, setService] = useState(false);
   const hold = useRef(0);
@@ -92,7 +96,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
       products: products.filter(p => p.price > 0).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
       methods: ((head?.methods as Store['methods']) ?? []).filter(m => SELF_SERVICE_METHODS.has(m.code)),
       settings: { ...DEFAULTS, ...((head?.settings as Partial<Settings>) ?? {}) }, kiosk: String(head?.kiosk ?? ''),
-      categories: (head?.categories as TotemCategory[]) ?? [], hasPin: head?.has_pin === true,
+      categories: (head?.categories as TotemCategory[]) ?? [], hasPin: head?.has_pin === true, split: head?.split === true,
     };
     stale.current ||= Boolean(version && head?.versao && head.versao !== version);
     renewed.current = true;
@@ -114,7 +118,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
   }, [load]);
 
   const reset = useCallback(() => {
-    setView('main'); setHit(null); setCardOpen(false); setCart({}); setCategory(''); setSearch(''); setName(''); setDocumentDigits(''); setAskDoc(false); setMethod(''); setError(''); setDone(null); setWarn(false); setService(false); requestId.current = '';
+    setView('main'); setHit(null); setCardOpen(false); setCart({}); setCategory(''); setSearch(''); setName(''); setDocumentDigits(''); setAskDoc(false); setMethod(''); setSplit(null); setError(''); setDone(null); setWarn(false); setService(false); requestId.current = '';
   }, []);
 
   const products = useMemo(() => store?.products ?? [], [store]);
@@ -126,6 +130,8 @@ export function KioskApp({ version = '' }: { version?: string }) {
   const showShelves = !search && category !== ALL && !shelf;
   const lines = products.filter(p => cart[p.id] > 0).map(p => ({ p, quantity: cart[p.id] }));
   const total = round2(lines.reduce((s, l) => s + round2(l.quantity * l.p.price), 0));
+  // Mudou o total, a divisão anterior deixa de valer.
+  const both = split?.total === total ? split.parts : null;
   const count = lines.reduce((s, l) => s + l.quantity, 0);
 
   // Sem toque por um tempo, apaga o pedido e os dados do cliente: o próximo não vê nada do anterior.
@@ -186,7 +192,8 @@ export function KioskApp({ version = '' }: { version?: string }) {
 
   function finish() {
     if (!lines.length) { setError('Escaneie um produto para continuar.'); return; }
-    if (!method) { setError(cardOpen ? 'Escolha crédito ou débito.' : 'Escolha a forma de pagamento.'); return; }
+    if (split && !both) { setError('O total mudou. Divida o pagamento de novo.'); return; }
+    if (!method && !both) { setError(cardOpen ? 'Escolha crédito ou débito.' : 'Escolha a forma de pagamento.'); return; }
     setError(''); setView('confirm');
   }
 
@@ -196,13 +203,25 @@ export function KioskApp({ version = '' }: { version?: string }) {
     setCart(c => ({ ...c, [p.id]: Math.max(0, Math.min((c[p.id] ?? 0) + by, Math.floor(p.stock), 99)) }));
   }
 
+  function ticketOf(r: Record<string, unknown>): Ticket {
+    const sum = num(r.total); const label = (code: string) => store?.methods.find(m => m.code === code)?.name ?? code;
+    // Vale o que o banco gravou; banco antigo não devolve os itens.
+    const items = Array.isArray(r.items) ? (r.items as Record<string, unknown>[]).map(i => ({ name: String(i.name), quantity: num(i.quantity), price: num(i.price), total: num(i.total) }))
+      : lines.map(l => ({ name: l.p.name, quantity: l.quantity, price: l.p.price, total: round2(l.quantity * l.p.price) }));
+    return {
+      number: num(r.number), total: sum, items, title: store?.settings.title || store?.kiosk || 'Autoatendimento', kiosk: store?.kiosk, date: new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }),
+      customer: name.trim(), document: documentDigits ? fmtDocument(documentDigits) : '', payments: (both ?? [{ method, amount: sum }]).map(p => ({ name: label(p.method), amount: p.amount })),
+      message: store?.settings.finish_message || DEFAULTS.finish_message,
+    };
+  }
+
   async function send() {
-    if (!method || sending || !lines.length) return;
+    if ((!method && !both) || sending || !lines.length) return;
     setSending(true); setError('');
     requestId.current ||= newId();
-    const r = await api('/api/autoatendimento/pedido', { id: requestId.current, items: lines.map(l => ({ product_id: l.p.id, quantity: l.quantity })), payment_method: method, customer_name: name.trim(), consumer_document: documentDigits });
+    const r = await api('/api/autoatendimento/pedido', { id: requestId.current, items: lines.map(l => ({ product_id: l.p.id, quantity: l.quantity })), payment_method: both?.[0].method ?? method, ...(both ? { payments: both } : {}), customer_name: name.trim(), consumer_document: documentDigits });
     setSending(false);
-    if (r.ok) { setDone({ number: num(r.number), total: num(r.total) }); setView('done'); void load(); return; }
+    if (r.ok) { setDone(ticketOf(r)); setView('done'); void load(); return; }
     if (r.error === 'kiosk_not_found' || r.error === 'module_disabled' || r.error === 'kiosk_blocked') { reset(); void load(); return; }
     if (!r.retry) requestId.current = '';
     if (r.error === 'insufficient_stock' || r.error === 'product_unavailable') {
@@ -211,6 +230,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
       setError(left > 0 ? `${String(r.name ?? 'Um produto')}: só restam ${left}. Ajustamos a quantidade.` : `${String(r.name ?? 'Um produto')} acabou e saiu do pedido.`);
       setView('main'); void load(); return;
     }
+    if (r.error === 'payments_total_changed' || r.error === 'invalid_payments') { setSplit(null); setError(ORDER_ERRORS[r.error]); setView('main'); void load(); return; }
     setError(ORDER_ERRORS[String(r.error)] ?? 'Não foi possível enviar o pedido. Tente de novo ou vá ao caixa.');
   }
 
@@ -231,7 +251,8 @@ export function KioskApp({ version = '' }: { version?: string }) {
     <p className={own.lead}>Seu pedido é o número</p><strong className={own.ticket}>{done.number}</strong>
     <p className={styles.bigSum}>{money(done.total)}</p>
     <h1>{settings.finish_message || DEFAULTS.finish_message}</h1>
-    {settings.print_ticket && <div className={own.slip}><b>{settings.title}</b><span>Pedido</span><strong>{done.number}</strong><span>{money(done.total)}</span><p>{settings.finish_message || DEFAULTS.finish_message}</p></div>}
+    {done.payments.length > 1 && <p className={own.lead}>{done.payments.map(p => `${p.name} ${money(p.amount)}`).join(' + ')}</p>}
+    {settings.print_ticket && <><Slip ticket={done} /><button type="button" className={styles.soft} onClick={() => window.print()}>Imprimir de novo</button></>}
     <button type="button" className={styles.go} onClick={reset}>Concluir</button>
   </div></main>;
 
@@ -240,8 +261,10 @@ export function KioskApp({ version = '' }: { version?: string }) {
   const horti = shelves.some(s => /hort|frut|verdur|legum|feira/.test(plain(s.name)));
   const needDocument = !settings.allow_anonymous;
   const tagline = settings.welcome && settings.welcome !== DEFAULTS.welcome ? settings.welcome : TAGLINE;
-  const pick = (code: string) => { setMethod(code); setCardOpen(false); setError(''); };
-  const pickCard = () => { setError(''); if (cards.length === 1) setMethod(cards[0].code); else { setCardOpen(true); setMethod(''); } };
+  const label = (code: string) => methods.find(m => m.code === code)?.name ?? code;
+  const parts = both?.map(p => `${label(p.method)} ${money(p.amount)}`).join(' + ');
+  const pick = (code: string) => { setSplit(null); setMethod(code); setCardOpen(false); setError(''); };
+  const pickCard = () => { setSplit(null); setError(''); if (cards.length === 1) setMethod(cards[0].code); else { setCardOpen(true); setMethod(''); } };
   const showKinds = cards.length > 1 && cardOpen;
   const cardLabel = cards.length > 1 && !cardOpen && method === 'credit_card' ? 'Crédito' : cards.length > 1 && !cardOpen && method === 'debit_card' ? 'Débito' : 'Cartão';
   const openProducts = (group: string) => { setCategory(group); setSearch(''); setError(''); setView('products'); };
@@ -287,6 +310,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
             {cards.length > 0 && <button type="button" className={`${own.plastic} ${showKinds || cards.some(c => c.code === method) ? own.on : ''}`} aria-pressed={cards.some(c => c.code === method)} onClick={pickCard}><img src={ART.card} alt="" />{cardLabel}</button>}
             {showKinds && cards.map(c => <button key={c.code} type="button" className={`${own.kind} ${method === c.code ? own.on : ''}`} aria-pressed={method === c.code} onClick={() => pick(c.code)}>{c.code === 'credit_card' ? 'Crédito' : 'Débito'}</button>)}
             {accepts('cash') && <button type="button" className={`${own.cash} ${method === 'cash' ? own.on : ''}`} aria-pressed={method === 'cash'} onClick={() => pick('cash')}>Dinheiro</button>}
+            {shown.split && methods.length > 1 && <button type="button" className={`${own.duo} ${both ? own.on : ''}`} aria-pressed={Boolean(both)} onClick={() => { if (total < 0.02) { setError('Escaneie um produto para continuar.'); return; } setError(''); setView('split'); }}>{parts ?? 'Dividir em duas formas'}</button>}
           </div>}
           {!methods.length && <p className={own.tell}>Nenhuma forma de pagamento disponível. Por favor, vá ao caixa.</p>}
           {error && view === 'main' && <p className={own.tell} role="alert">{error}</p>}
@@ -317,18 +341,55 @@ export function KioskApp({ version = '' }: { version?: string }) {
 
     {view === 'confirm' && <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="Confirmar pedido">
       <header><h2>Confirmar pedido</h2><button type="button" disabled={sending} onClick={() => { setError(''); setView('main'); }} aria-label="Fechar">×</button></header>
-      <p className={own.recap}><span>{count} {count === 1 ? 'item' : 'itens'} • {methods.find(m => m.code === method)?.name}</span><b>{money(total)}</b></p>
+      <p className={own.recap}><span>{count} {count === 1 ? 'item' : 'itens'} • {parts ?? label(method)}</span><b>{money(total)}</b></p>
       {settings.ask_name && <label className={own.name}>Seu nome (opcional)<input value={name} maxLength={60} onChange={e => setName(e.target.value)} autoComplete="off" /></label>}
       {(settings.ask_document || needDocument) && <div className={own.doc}><span>CPF na nota ({needDocument ? 'obrigatório' : 'opcional'})<b>{documentDigits ? fmtDocument(documentDigits) : 'Não informado'}</b></span><button type="button" className={styles.soft} onClick={() => documentDigits ? setDocumentDigits('') : setAskDoc(true)}>{documentDigits ? 'Remover' : 'Informar'}</button></div>}
       <p className={styles.hint}>Você recebe um número e paga no caixa.</p>
       {error && <p className={styles.bad} role="alert">{error}</p>}
       <button type="button" className={styles.go} disabled={sending || (needDocument && !documentDigits)} onClick={() => void send()}>{sending ? 'Enviando...' : 'Confirmar'}</button>
     </section></div>}
+    {view === 'split' && <SplitPay methods={methods} total={total} parts={both} onClose={() => setView('main')} onDone={next => { setMethod(''); setCardOpen(false); setSplit({ total, parts: next }); setView('main'); }} />}
     {view === 'leave' && <div className={styles.veil} role="presentation"><section className={styles.panel} role="alertdialog" aria-modal="true" aria-label="Voltar ao início?"><h2>Voltar ao início?</h2><p className={styles.hint}>Seu carrinho será esvaziado.</p><div className={styles.rowBtns}><button type="button" className={styles.soft} onClick={() => setView('main')}>Continuar comprando</button><button type="button" className={styles.danger} onClick={reset}>Esvaziar e voltar</button></div></section></div>}
     {askDoc && <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="CPF na nota"><header><h2>CPF na nota</h2><button type="button" onClick={() => setAskDoc(false)} aria-label="Fechar">×</button></header><DocumentPad label="Confirmar" onDone={d => { setDocumentDigits(d); setAskDoc(false); }} /></section></div>}
     {service && <Service onClose={() => setService(false)} />}
     {warn && <div className={styles.veil} role="presentation"><section className={styles.panel} role="alertdialog" aria-modal="true" aria-label="Ainda está aí?"><h2>Ainda está aí?</h2><p className={styles.hint}>Seu pedido será apagado em alguns segundos.</p><button type="button" className={styles.go} onClick={() => setWarn(false)}>Continuar meu pedido</button></section></div>}
   </main>;
+}
+
+/** Comprovante de 44 colunas. Só aparece no papel, do tamanho exato do texto, para o rolo não sobrar. */
+function Slip({ ticket }: { ticket: Ticket }) {
+  const { head, body } = buildTicket(ticket);
+  return <div className={own.slip} style={{ fontSize: `${TICKET_MM.font}mm`, lineHeight: `${TICKET_MM.line}mm`, padding: `${TICKET_MM.margin}mm` }}>
+    <style>{`@page { size: ${TICKET_MM.page}mm ${ticketHeight(head.length + body.length)}mm; margin: 0; } @media print { html, body { min-height: 0 !important; background: #fff !important; } }`}</style>
+    <pre>{head.join('\n')}</pre><strong style={{ fontSize: `${TICKET_MM.big * .8}mm`, lineHeight: `${TICKET_MM.big}mm` }}>{ticket.number}</strong><pre>{body.join('\n')}</pre>
+  </div>;
+}
+
+/** O cliente escolhe duas formas e o valor da primeira; a segunda fica com o que falta. */
+function SplitPay({ methods, total, parts, onClose, onDone }: { methods: Store['methods']; total: number; parts: SplitPayment[] | null; onClose: () => void; onDone: (parts: SplitPayment[]) => void }) {
+  const [codes, setCodes] = useState<[string, string]>(() => {
+    if (parts) return [parts[0].method, parts[1].method];
+    const first = methods.find(m => m.code === 'pix') ?? methods[0];
+    const others = methods.filter(m => m !== first);
+    return [first.code, (others.find(m => m.code === 'credit_card' || m.code === 'debit_card') ?? others[0]).code];
+  });
+  const [digits, setDigits] = useState(() => padDigits('money', parts?.[0].amount ?? round2(Math.floor(total * 50) / 100)));
+  const amount = padNumber('money', digits);
+  const ready = splitTotal(total, codes[0], codes[1], amount);
+  const label = (code: string) => methods.find(m => m.code === code)?.name ?? code;
+  // Escolher a forma que já está na outra linha troca as duas de lugar.
+  const pick = (row: 0 | 1, code: string) => setCodes(([a, b]) => row === 0 ? [code, code === b ? a : b] : [code === a ? b : a, code]);
+  const confirm = () => { if (ready) onDone(ready); };
+  return <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="Dividir em duas formas">
+    <header><h2>Dividir {money(total)}</h2><button type="button" onClick={onClose} aria-label="Fechar">×</button></header>
+    {([0, 1] as const).map(row => <div key={row} className={own.half} role="group" aria-label={row ? 'Segunda forma' : 'Primeira forma'}>
+      <p><span>{row ? 'O restante em' : 'Pagar em'}</span><b>{row ? ready ? money(ready[1].amount) : '—' : `R$ ${padText('money', digits)}`}</b></p>
+      <div>{methods.map(m => <button key={m.code} type="button" className={codes[row] === m.code ? own.on : ''} aria-pressed={codes[row] === m.code} onClick={() => pick(row, m.code)}>{m.name}</button>)}</div>
+    </div>)}
+    <NumberPad fresh mode="money" digits={digits} onChange={setDigits} onEnter={confirm} />
+    {!ready && <p className={styles.bad} role="alert">Digite quanto pagar em {label(codes[0])}: mais que zero e menos que {money(total)}.</p>}
+    <button type="button" className={styles.go} disabled={!ready} onClick={confirm}>Usar as duas formas</button>
+  </section></div>;
 }
 
 /** Foto da categoria; sem ela, a de um produto de dentro; sem nenhuma, o desenho. */

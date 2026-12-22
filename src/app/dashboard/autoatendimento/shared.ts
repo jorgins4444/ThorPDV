@@ -1,7 +1,7 @@
 import type { TotemCategory } from '@/lib/totem/self-service';
 
 export type Kiosk = { id: string; name: string; active: boolean; activated: boolean; last_seen_at: string | null; branch: string; waiting_code: boolean; code?: string; blocked?: boolean; online?: boolean; ip?: string | null; screen_version?: string | null; last_sale_at?: string | null };
-export type Order = { id: string; number: number; status: 'open' | 'paid' | 'cancelled'; customer_name: string | null; consumer_document: string | null; payment_method: string; total: number; created_at: string; kiosk: string | null; sale_number: number | null; items: { name: string; quantity: number }[] };
+export type Order = { id: string; number: number; status: 'open' | 'paid' | 'cancelled'; customer_name: string | null; consumer_document: string | null; payment_method: string; payments?: { method: string; amount: number }[] | null; total: number; created_at: string; kiosk: string | null; sale_number: number | null; items: { name: string; quantity: number }[] };
 export type Settings = { title: string; welcome: string; finish_message: string; ask_name: boolean; ask_document: boolean; methods: string[]; idle_seconds: number; theme: string; show_logo: boolean; logo_id: string | null; show_categories: boolean; show_promotions: boolean; print_ticket: boolean; allow_anonymous: boolean };
 export type Data = { manager?: boolean; has_pin?: boolean; settings: Settings; available_methods: { code: string; name: string }[]; product_count: number; blocked_count: number; categories?: TotemCategory[]; kiosks: Kiosk[]; orders: Order[] };
 export type Result = { ok?: boolean; error?: string; [k: string]: unknown };

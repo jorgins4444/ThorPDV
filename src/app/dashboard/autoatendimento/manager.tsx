@@ -249,9 +249,9 @@ function PayPanel({ data, form, set, save, busy, full = false }: Parts & { full?
     <div className={css.opts}>
       <Tick round checked={form.ask_name} onChange={v => set('ask_name', v)}>Perguntar o nome</Tick>
       <Tick round checked={form.ask_document} onChange={v => set('ask_document', v)}>Oferecer CPF na nota</Tick>
-      {data.manager && <Tick round checked={form.print_ticket} onChange={v => set('print_ticket', v)}>Imprimir comprovante</Tick>}
+      {data.manager && <Tick round checked={form.print_ticket} onChange={v => set('print_ticket', v)}>Imprimir comprovante (44 colunas)</Tick>}
       <button type="button" className={css.blue} disabled={busy} onClick={() => void save(['methods', 'ask_name', 'ask_document', 'print_ticket'], `Pagamentos salvos. ${SOON}`)}><Mark name="save" size={21} />Salvar Configurações</button></div>
-    {full && <p className={css.lead}>O cliente escolhe a forma no totem e paga no caixa com o número do pedido. Desconto, venda a prazo e crédito da loja não existem no autoatendimento. O comprovante sai na impressora padrão do aparelho.</p>}
+    {full && <p className={css.lead}>O cliente escolhe uma forma, ou divide em duas, e paga no caixa com o número do pedido. Desconto, venda a prazo e crédito da loja não existem no autoatendimento. O comprovante de 44 colunas sai na impressora padrão do aparelho, em papel de 80 mm. Para sair sem a janela de impressão, abra o Chrome do totem com --kiosk-printing.</p>}
   </div></Panel>;
 }
 

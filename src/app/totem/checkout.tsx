@@ -13,8 +13,8 @@ type Row = Record<string, unknown>;
 const str = (v: unknown) => String(v ?? '');
 export type CheckoutResult = { payments: TotemPayment[]; term: { payment_term_id: string; installments: number; label: string } | null; change: number };
 
-export function Checkout({ total, options, online, selfOrder, suggested, customer, saving, error, onClose, onCustomer, onConfirm }: {
-  total: number; options: TotemOptions; online: boolean; selfOrder: boolean; suggested?: string; customer: SaleCustomer | null; saving: boolean; error: string;
+export function Checkout({ total, options, online, selfOrder, suggested, plan, customer, saving, error, onClose, onCustomer, onConfirm }: {
+  total: number; options: TotemOptions; online: boolean; selfOrder: boolean; suggested?: string; /** Divisão que o cliente pediu no totem. */ plan?: { method: string; amount: number }[]; customer: SaleCustomer | null; saving: boolean; error: string;
   onClose: () => void; onCustomer: () => void; onConfirm: (r: CheckoutResult) => void;
 }) {
   const methods = options.payment_methods.filter(m => m.active !== false && str(m.code) !== 'term_sale');
@@ -28,7 +28,7 @@ export function Checkout({ total, options, online, selfOrder, suggested, custome
   const acquirerOf = (code: string) => str(brands.find(b => str(b.code) === code)?.acquirer_cnpj) || mainAcquirer;
 
   const [method, setMethod] = useState(str(first?.code));
-  const [digits, setDigits] = useState(padDigits('money', total));
+  const [digits, setDigits] = useState(padDigits('money', plan?.length ? Math.min(plan[0].amount, total) : total));
   const [padKey, setPadKey] = useState(0);
   const [payments, setPayments] = useState<TotemPayment[]>([]);
   const [brand, setBrand] = useState(str(brands[0]?.code));
@@ -65,6 +65,8 @@ export function Checkout({ total, options, online, selfOrder, suggested, custome
     const interest = interestOn(amount);
     setPayments(list => [...list, { method, label: name(method), amount, ...(interest > 0 ? { interest } : {}), ...(isCard ? { brand, acquirer, installments: method === 'credit_card' ? installments : 1 } : {}) }]);
     if (method === 'cash') setChange(preview);
+    const next = payments.length === 0 && method === plan?.[0]?.method ? plan[1]?.method : '';
+    if (next && amount < remaining && methods.some(m => str(m.code) === next)) setMethod(next);
     suggest(round2(remaining - amount));
   }
   function remove(index: number) {
@@ -85,6 +87,7 @@ export function Checkout({ total, options, online, selfOrder, suggested, custome
     <div className={styles.payGrid}>
       <section className={styles.payWays}>
         <h3>Forma de pagamento</h3>
+        {plan && plan.length > 1 && <p className={styles.hint}>O cliente pediu: <b>{plan.map(p => `${name(p.method)} ${money(p.amount)}`).join(' + ')}</b></p>}
         <div className={styles.ways}>
           {methods.map(m => { const code = str(m.code); const why = blocked(code); return <button key={code} type="button" className={!term && method === code ? styles.on : ''} disabled={!!why || paid || saving} title={why || undefined} onClick={() => pick(code)}>
             <PaymentGlyph code={code} /><span>{str(m.name)}{why && <small>{why}</small>}</span></button>; })}
