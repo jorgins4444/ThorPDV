@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import Script from 'next/script';
+import './tokens.css';
 import './globals.css';
 import './form-contrast.css';
 import './thor-design-system.css';
@@ -18,9 +20,12 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="pt-BR">
-      <body>{children}<ThorFeedbackCenter/></body>
-      <script src="/fiscal-compact-v1.js" defer />
-      <script src="/admin-permission-hints-v1.js" defer />
+      <body>
+        {children}
+        <ThorFeedbackCenter/>
+        <Script src="/fiscal-compact-v1.js" strategy="afterInteractive" />
+        <Script src="/admin-permission-hints-v1.js" strategy="afterInteractive" />
+      </body>
     </html>
   );
 }

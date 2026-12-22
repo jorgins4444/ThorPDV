@@ -1,0 +1,125 @@
+/*
+ * Thor Gestão — tokens de design (fonte única).
+ *
+ * Toda cor, espaçamento, fonte, arredondamento e sombra nova deve vir daqui.
+ * Regra: nenhum CSS novo com cor em hexadecimal solta; use var(--color-*).
+ *
+ * Breakpoints (não dá para usar variável CSS em @media, então ficam documentados):
+ *   sm  640px   — celular grande
+ *   md  960px   — tablet / notebook pequeno
+ *   lg  1280px  — desktop
+ */
+
+:root {
+  /* Marca */
+  --color-primary: #8650dc;
+  --color-primary-strong: #7040c4;
+  --color-primary-soft: #f7f2ff;
+
+  /* Estados */
+  --color-success: #18b875;
+  --color-success-strong: #008f57;
+  --color-success-deep: #007c4d;
+  --color-success-soft: #e8f9f0;
+  --color-danger: #d64a55;
+  --color-danger-soft: #fff1f2;
+  --color-warning: #e59a19;
+  --color-warning-soft: #fff8e8;
+  --color-info: #6d55d9;
+  --color-info-soft: #f4f0ff;
+
+  /* Neutros */
+  --color-text: #292633;
+  --color-text-muted: #777381;
+  --color-text-subtle: #98a2b3;
+  --color-border: #e8e4eb;
+  --color-border-strong: #cfd6df;
+  --color-bg: #f5f5f7;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f2f4f7;
+  --color-focus-ring: rgba(134, 80, 220, .14);
+
+  /* Espaçamento */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+
+  /* Tipografia */
+  --font-family: Arial, Helvetica, sans-serif;
+  --font-size-2xs: 9px;
+  --font-size-xs: 10px;
+  --font-size-sm: 11px;
+  --font-size-base: 13px;
+  --font-size-md: 14px;
+  --font-size-lg: 18px;
+  --font-size-xl: 21px;
+  --font-size-2xl: 28px;
+
+  /* Arredondamento */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-pill: 999px;
+
+  /* Sombras */
+  --shadow-sm: 0 4px 14px rgba(45, 37, 62, .035);
+  --shadow-md: 0 8px 24px rgba(22, 32, 51, .06);
+  --shadow-lg: 0 24px 70px rgba(35, 27, 49, .22);
+
+  /* Tema escuro — login e página inicial (nomes antigos mantidos) */
+  --bg: #0b1020;
+  --panel: #121a2f;
+  --panel-soft: #18223c;
+  --text: #f7f9fc;
+  --muted: #9eabc4;
+  --accent: #f5b942;
+  --accent-strong: #ffd166;
+  --danger: #ff6b6b;
+  --success: #51cf66;
+  --border: #26324f;
+}
+
+/*
+ * Nomes antigos, mantidos só por compatibilidade com o CSS existente.
+ * Não use em código novo — use os tokens --color-* acima.
+ */
+.erp-module-shell,
+.erp-shell {
+  --thor-purple: var(--color-primary);
+  --thor-purple-dark: var(--color-primary-strong);
+  --thor-purple-soft: var(--color-primary-soft);
+  --thor-green: var(--color-success);
+  --thor-green-soft: var(--color-success-soft);
+  --thor-ink: var(--color-text);
+  --thor-muted: var(--color-text-muted);
+  --thor-border: var(--color-border);
+  --thor-bg: var(--color-bg);
+  --thor-card: var(--color-surface);
+  --thor-shadow: var(--shadow-sm);
+
+  --erp-green: var(--color-success);
+  --erp-green-dark: var(--color-success-strong);
+  --erp-green-deep: var(--color-success-deep);
+  --erp-purple: var(--color-primary);
+  --erp-purple-dark: var(--color-primary-strong);
+  --erp-purple-soft: var(--color-primary-soft);
+  --erp-ink: var(--color-text);
+  --erp-copy: var(--color-text-muted);
+  --erp-border: var(--color-border);
+  --erp-bg: var(--color-bg);
+  --erp-card: var(--color-surface);
+  --erp-shadow: var(--shadow-sm);
+
+  --form-text: var(--color-text);
+  --form-muted: var(--color-text-muted);
+  --form-placeholder: var(--color-text-subtle);
+  --form-bg: var(--color-surface);
+  --form-bg-disabled: var(--color-surface-muted);
+  --form-border: var(--color-border-strong);
+  --form-focus: var(--color-primary);
+  --form-focus-ring: var(--color-focus-ring);
+}

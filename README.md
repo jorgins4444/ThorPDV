@@ -2,6 +2,8 @@
 
 ERP + PDV SaaS para o varejo brasileiro.
 
+> 📘 **Documentação completa do sistema:** [DOCUMENTACAO.md](DOCUMENTACAO.md)
+
 ## V1
 
 A fundação atual contém:
