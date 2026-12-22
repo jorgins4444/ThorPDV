@@ -12,6 +12,8 @@ export async function fiscalConfigGet(){return rpc('erp_fiscal_settings_get',{p_
 export async function fiscalSettingsSave(payload:Record<string,unknown>){return rpc('erp_fiscal_settings_save',{p_token:await token(),p_payload:payload});}
 export async function fiscalSeriesSave(payload:Record<string,unknown>){return rpc('erp_fiscal_series_save',{p_token:await token(),p_payload:payload});}
 export async function fiscalPosSeriesSave(payload:Record<string,unknown>){return rpc('erp_fiscal_pos_series_save',{p_token:await token(),p_payload:payload});}
+export async function fiscalTerminals(){return rpc('erp_fiscal_terminals',{p_token:await token()});}
+export async function fiscalTerminalSeriesSet(terminal:string,series:string|null){return rpc('erp_fiscal_terminal_series_set',{p_token:await token(),p_terminal:terminal,p_series:series});}
 export async function fiscalCfopSave(payload:Record<string,unknown>){return rpc('erp_fiscal_cfop_save',{p_token:await token(),p_payload:payload});}
 export async function fiscalCfopRulesGet(){return rpc('erp_fiscal_cfop_rules_get',{p_token:await token()});}
 export async function fiscalCfopRuleSave(payload:Record<string,unknown>){return rpc('erp_fiscal_cfop_rule_save',{p_token:await token(),p_payload:payload});}

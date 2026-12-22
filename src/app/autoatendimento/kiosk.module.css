@@ -121,6 +121,10 @@
 .kiosk .recap { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 18px; border-radius: 16px; background: var(--k-soft); font-size: 18px; }
 .recap b { font-size: 28px; color: var(--k-deep); white-space: nowrap; }
 .kiosk .lead { font-size: 24px; }
+.danfe { position: fixed; left: -9999px; width: 80mm; height: 200mm; border: 0; }
+.ticket.small { font-size: clamp(64px, 11vh, 120px); }
+.note { display: grid; justify-items: center; gap: 8px; }
+.note img { width: min(210px, 20vh); height: min(210px, 20vh); border-radius: 12px; background: #fff; }
 .ticket { font-size: clamp(120px, 24vw, 220px); line-height: 1; color: var(--k); }
 .kiosk .code { width: min(420px, 100%); height: 82px; border: 2px solid var(--line); border-radius: 18px; background: #fff; color: var(--ink); font-size: 34px; font-weight: 800; letter-spacing: 6px; text-align: center; }
 
