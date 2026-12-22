@@ -46,9 +46,15 @@ export function buildTicket(t: Ticket): { head: string[]; body: string[] } {
 export const TICKET_MM = { page: 80, font: 2.7, line: 3.7, big: 18, margin: 4 };
 export const ticketHeight = (rows: number) => Math.ceil(rows * TICKET_MM.line + TICKET_MM.big + TICKET_MM.margin * 2 + 2);
 
-/** Duas formas diferentes que somam o total. A segunda recebe sempre o que falta. */
-export function splitTotal(total: number, first: string, second: string, amount: number): SplitPayment[] | null {
-  const cents = Math.round(total * 100); const part = Math.round(amount * 100);
-  if (!first || !second || first === second || part <= 0 || part >= cents) return null;
-  return [{ method: first, amount: part / 100 }, { method: second, amount: (cents - part) / 100 }];
+/**
+ * Valor de cada forma. `null` é a forma em que o cliente ainda não digitou: ela divide o que falta com as outras iguais.
+ * `left` é quanto falta (positivo) ou passou (negativo) do total.
+ */
+export function splitAmounts(total: number, typed: (number | null)[]): { amounts: number[]; left: number; ok: boolean } {
+  const cents = typed.map(v => v === null ? null : Math.round(v * 100));
+  const rest = Math.round(total * 100) - cents.reduce<number>((s, v) => s + (v ?? 0), 0);
+  let free = cents.filter(v => v === null).length; let share = Math.max(rest, 0);
+  const left = free ? Math.min(rest, 0) : rest;
+  const amounts = cents.map(v => { if (v !== null) return v; const part = Math.floor(share / free); share -= part; free -= 1; return part; });
+  return { amounts: amounts.map(v => v / 100), left: left / 100, ok: left === 0 && amounts.length > 1 && amounts.every(v => v > 0) };
 }

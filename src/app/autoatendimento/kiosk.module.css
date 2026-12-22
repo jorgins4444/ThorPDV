@@ -80,12 +80,19 @@
 .three .plastic img { width: calc(var(--u) * 3.6); }
 .wayRow .cash { border-color: var(--k); color: var(--k-deep); }
 .wayRow .kind { height: calc(var(--u) * 3.2); min-height: 48px; font-size: max(16px, calc(var(--u) * 1.4)); }
-.wayRow .duo { grid-column: 1 / -1; order: 2; height: calc(var(--u) * 3.2); min-height: 48px; font-size: max(16px, calc(var(--u) * 1.4)); }
+.wayRow .duo { grid-column: 1 / -1; order: 2; height: auto; min-height: calc(var(--u) * 3.2); padding: 6px 12px; line-height: 1.25; min-height: 48px; font-size: max(16px, calc(var(--u) * 1.4)); }
 .half { display: grid; gap: 10px; }
 .half p { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 18px; color: var(--mute); }
 .half p b { font-size: 26px; color: var(--k-deep); white-space: nowrap; }
 .half div { display: flex; flex-wrap: wrap; gap: 10px; }
 .kiosk .half button { flex: 1 1 120px; min-height: 54px; padding: 4px 10px; border: 2px solid var(--line); border-radius: 14px; background: #fff; color: var(--ink); font-size: 17px; font-weight: 700; }
+.kiosk .half button:disabled { opacity: .45; }
+.half .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.kiosk .half .parts button { display: grid; gap: 2px; padding: 8px 10px; }
+.half .parts span { font-size: 15px; }
+.half .parts b { font-size: 22px; white-space: nowrap; }
+.short { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.short p { flex: 1 1 200px; }
 .kiosk .half .on { border-color: var(--k); background: var(--k-soft); }
 .kiosk .wayRow .on { background: var(--k-soft); box-shadow: 0 0 0 4px var(--k); border-color: #fff; }
 .kiosk .tell { padding: calc(var(--u) * .6) calc(var(--u) * 1) 0; color: #991b1b; font-size: max(15px, calc(var(--u) * 1.1)); font-weight: 600; line-height: 1.35; text-align: center; }

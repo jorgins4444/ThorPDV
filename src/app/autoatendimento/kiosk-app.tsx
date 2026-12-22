@@ -3,18 +3,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SaleIcon } from '../dashboard/[...slug]/sale-icons';
-import { DocumentPad, NumberPad, padDigits, padNumber, padText, photoOf } from '../totem/number-pad';
+import { DocumentPad, NumberPad, padDigits, padNumber, photoOf } from '../totem/number-pad';
 import { api, kvDelete, kvGet, kvSet, newId, registerTotemWorker } from '@/lib/totem/store';
 import { fmtDocument } from '@/lib/br-document';
 import { filterProducts, findByCode, money, plain, num, round2, SELF_SERVICE_METHODS, type TotemProduct } from '@/lib/totem/rules';
-import { buildTicket, splitTotal, TICKET_MM, ticketHeight, type SplitPayment, type Ticket } from '@/lib/totem/ticket';
+import { buildTicket, splitAmounts, TICKET_MM, ticketHeight, type SplitPayment, type Ticket } from '@/lib/totem/ticket';
 import { buildShelves, imagePath, KIOSK_VERSION, type Shelf, type TotemCategory } from '@/lib/totem/self-service';
 import styles from '../totem/totem.module.css';
 import { ART } from './art';
 import own from './kiosk.module.css';
 
 type Settings = { title: string; welcome: string; finish_message: string; ask_name: boolean; ask_document: boolean; idle_seconds: number; theme: string; show_logo: boolean; logo_id: string | null; show_categories: boolean; show_promotions: boolean; print_ticket: boolean; allow_anonymous: boolean };
-type Store = { products: TotemProduct[]; methods: { code: string; name: string }[]; settings: Settings; kiosk: string; categories?: TotemCategory[]; hasPin?: boolean; /** O banco aceita pedido em duas formas. */ split?: boolean };
+type Store = { products: TotemProduct[]; methods: { code: string; name: string }[]; settings: Settings; kiosk: string; categories?: TotemCategory[]; hasPin?: boolean; /** Quantas formas o banco aceita no mesmo pedido. Zero: não divide. */ splitMax?: number };
 type View = 'main' | 'products' | 'confirm' | 'split' | 'leave' | 'done';
 type Hit = { product?: TotemProduct; text: string; at: number };
 type State = 'loading' | 'activate' | 'closed' | 'blocked' | 'offline' | 'ready';
@@ -96,7 +96,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
       products: products.filter(p => p.price > 0).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
       methods: ((head?.methods as Store['methods']) ?? []).filter(m => SELF_SERVICE_METHODS.has(m.code)),
       settings: { ...DEFAULTS, ...((head?.settings as Partial<Settings>) ?? {}) }, kiosk: String(head?.kiosk ?? ''),
-      categories: (head?.categories as TotemCategory[]) ?? [], hasPin: head?.has_pin === true, split: head?.split === true,
+      categories: (head?.categories as TotemCategory[]) ?? [], hasPin: head?.has_pin === true, splitMax: num(head?.split_max) || (head?.split === true ? 2 : 0),
     };
     stale.current ||= Boolean(version && head?.versao && head.versao !== version);
     renewed.current = true;
@@ -262,6 +262,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
   const needDocument = !settings.allow_anonymous;
   const tagline = settings.welcome && settings.welcome !== DEFAULTS.welcome ? settings.welcome : TAGLINE;
   const label = (code: string) => methods.find(m => m.code === code)?.name ?? code;
+  const maxParts = Math.min(shown.splitMax ?? 0, methods.length);
   const parts = both?.map(p => `${label(p.method)} ${money(p.amount)}`).join(' + ');
   const pick = (code: string) => { setSplit(null); setMethod(code); setCardOpen(false); setError(''); };
   const pickCard = () => { setSplit(null); setError(''); if (cards.length === 1) setMethod(cards[0].code); else { setCardOpen(true); setMethod(''); } };
@@ -310,7 +311,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
             {cards.length > 0 && <button type="button" className={`${own.plastic} ${showKinds || cards.some(c => c.code === method) ? own.on : ''}`} aria-pressed={cards.some(c => c.code === method)} onClick={pickCard}><img src={ART.card} alt="" />{cardLabel}</button>}
             {showKinds && cards.map(c => <button key={c.code} type="button" className={`${own.kind} ${method === c.code ? own.on : ''}`} aria-pressed={method === c.code} onClick={() => pick(c.code)}>{c.code === 'credit_card' ? 'Crédito' : 'Débito'}</button>)}
             {accepts('cash') && <button type="button" className={`${own.cash} ${method === 'cash' ? own.on : ''}`} aria-pressed={method === 'cash'} onClick={() => pick('cash')}>Dinheiro</button>}
-            {shown.split && methods.length > 1 && <button type="button" className={`${own.duo} ${both ? own.on : ''}`} aria-pressed={Boolean(both)} onClick={() => { if (total < 0.02) { setError('Escaneie um produto para continuar.'); return; } setError(''); setView('split'); }}>{parts ?? 'Dividir em duas formas'}</button>}
+            {(shown.splitMax ?? 0) > 1 && methods.length > 1 && <button type="button" className={`${own.duo} ${both ? own.on : ''}`} aria-pressed={Boolean(both)} onClick={() => { if (total < 0.02) { setError('Escaneie um produto para continuar.'); return; } setError(''); setView('split'); }}>{parts ?? `Dividir em ${maxParts > 2 ? '2 ou 3' : '2'} formas`}</button>}
           </div>}
           {!methods.length && <p className={own.tell}>Nenhuma forma de pagamento disponível. Por favor, vá ao caixa.</p>}
           {error && view === 'main' && <p className={own.tell} role="alert">{error}</p>}
@@ -348,7 +349,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
       {error && <p className={styles.bad} role="alert">{error}</p>}
       <button type="button" className={styles.go} disabled={sending || (needDocument && !documentDigits)} onClick={() => void send()}>{sending ? 'Enviando...' : 'Confirmar'}</button>
     </section></div>}
-    {view === 'split' && <SplitPay methods={methods} total={total} parts={both} onClose={() => setView('main')} onDone={next => { setMethod(''); setCardOpen(false); setSplit({ total, parts: next }); setView('main'); }} />}
+    {view === 'split' && <SplitPay methods={methods} max={maxParts} total={total} parts={both} onClose={() => setView('main')} onDone={next => { setMethod(''); setCardOpen(false); setSplit({ total, parts: next }); setView('main'); }} />}
     {view === 'leave' && <div className={styles.veil} role="presentation"><section className={styles.panel} role="alertdialog" aria-modal="true" aria-label="Voltar ao início?"><h2>Voltar ao início?</h2><p className={styles.hint}>Seu carrinho será esvaziado.</p><div className={styles.rowBtns}><button type="button" className={styles.soft} onClick={() => setView('main')}>Continuar comprando</button><button type="button" className={styles.danger} onClick={reset}>Esvaziar e voltar</button></div></section></div>}
     {askDoc && <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="CPF na nota"><header><h2>CPF na nota</h2><button type="button" onClick={() => setAskDoc(false)} aria-label="Fechar">×</button></header><DocumentPad label="Confirmar" onDone={d => { setDocumentDigits(d); setAskDoc(false); }} /></section></div>}
     {service && <Service onClose={() => setService(false)} />}
@@ -365,30 +366,43 @@ function Slip({ ticket }: { ticket: Ticket }) {
   </div>;
 }
 
-/** O cliente escolhe duas formas e o valor da primeira; a segunda fica com o que falta. */
-function SplitPay({ methods, total, parts, onClose, onDone }: { methods: Store['methods']; total: number; parts: SplitPayment[] | null; onClose: () => void; onDone: (parts: SplitPayment[]) => void }) {
-  const [codes, setCodes] = useState<[string, string]>(() => {
-    if (parts) return [parts[0].method, parts[1].method];
+/** O cliente marca as formas e digita o valor de cada uma. A que ele não digitou fica com o que falta. */
+function SplitPay({ methods, max, total, parts, onClose, onDone }: { methods: Store['methods']; max: number; total: number; parts: SplitPayment[] | null; onClose: () => void; onDone: (parts: SplitPayment[]) => void }) {
+  const [rows, setRows] = useState<{ method: string; digits: string | null }[]>(() => {
+    if (parts) return parts.map(p => ({ method: p.method, digits: padDigits('money', p.amount) }));
     const first = methods.find(m => m.code === 'pix') ?? methods[0];
     const others = methods.filter(m => m !== first);
-    return [first.code, (others.find(m => m.code === 'credit_card' || m.code === 'debit_card') ?? others[0]).code];
+    return [first, others.find(m => m.code === 'credit_card' || m.code === 'debit_card') ?? others[0]].map(m => ({ method: m.code, digits: null }));
   });
-  const [digits, setDigits] = useState(() => padDigits('money', parts?.[0].amount ?? round2(Math.floor(total * 50) / 100)));
-  const amount = padNumber('money', digits);
-  const ready = splitTotal(total, codes[0], codes[1], amount);
+  const [active, setActive] = useState(0);
+  const [fills, setFills] = useState(0);
+  const typed = (list: typeof rows) => list.map(r => r.digits === null ? null : padNumber('money', r.digits));
+  const { amounts, left, ok } = splitAmounts(total, typed(rows));
   const label = (code: string) => methods.find(m => m.code === code)?.name ?? code;
-  // Escolher a forma que já está na outra linha troca as duas de lugar.
-  const pick = (row: 0 | 1, code: string) => setCodes(([a, b]) => row === 0 ? [code, code === b ? a : b] : [code === a ? b : a, code]);
-  const confirm = () => { if (ready) onDone(ready); };
-  return <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="Dividir em duas formas">
+  const current = rows[active];
+  const write = (digits: string | null) => setRows(list => list.map((r, i) => i === active ? { ...r, digits } : r));
+  function toggle(code: string) {
+    const at = rows.findIndex(r => r.method === code);
+    let next = at >= 0 ? rows.filter((_, i) => i !== at) : [...rows, { method: code, digits: null }];
+    // O que o cliente digitou fica, desde que ainda sobre valor para as outras formas.
+    if (!splitAmounts(total, typed(next)).ok) next = at >= 0 ? next.map((r, i) => i === next.length - 1 ? { ...r, digits: null } : r) : next.map(r => ({ ...r, digits: null }));
+    setRows(next); setActive(Math.max(at >= 0 ? 0 : next.length - 1, 0));
+  }
+  const confirm = () => { if (ok) onDone(rows.map((r, i) => ({ method: r.method, amount: amounts[i] }))); };
+  const problem = rows.length < 2 ? 'Escolha pelo menos duas formas.' : left > 0 ? `Falta ${money(left)}.` : left < 0 ? `Passou ${money(-left)} do total.` : !ok ? 'Cada forma precisa de um valor.' : '';
+  return <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="Dividir o pagamento">
     <header><h2>Dividir {money(total)}</h2><button type="button" onClick={onClose} aria-label="Fechar">×</button></header>
-    {([0, 1] as const).map(row => <div key={row} className={own.half} role="group" aria-label={row ? 'Segunda forma' : 'Primeira forma'}>
-      <p><span>{row ? 'O restante em' : 'Pagar em'}</span><b>{row ? ready ? money(ready[1].amount) : '—' : `R$ ${padText('money', digits)}`}</b></p>
-      <div>{methods.map(m => <button key={m.code} type="button" className={codes[row] === m.code ? own.on : ''} aria-pressed={codes[row] === m.code} onClick={() => pick(row, m.code)}>{m.name}</button>)}</div>
-    </div>)}
-    <NumberPad fresh mode="money" digits={digits} onChange={setDigits} onEnter={confirm} />
-    {!ready && <p className={styles.bad} role="alert">Digite quanto pagar em {label(codes[0])}: mais que zero e menos que {money(total)}.</p>}
-    <button type="button" className={styles.go} disabled={!ready} onClick={confirm}>Usar as duas formas</button>
+    <div className={own.half} role="group" aria-label="Formas de pagamento">
+      <p>{max > 2 ? 'Escolha 2 ou 3 formas' : 'Escolha 2 formas'}</p>
+      <div>{methods.map(m => { const on = rows.some(r => r.method === m.code); return <button key={m.code} type="button" className={on ? own.on : ''} aria-pressed={on} disabled={on ? rows.length === 1 : rows.length >= max} onClick={() => toggle(m.code)}>{m.name}</button>; })}</div>
+    </div>
+    <div className={own.half} role="group" aria-label="Valor de cada forma">
+      <p>Toque em uma forma e digite o valor</p>
+      <div className={own.parts}>{rows.map((r, i) => <button key={r.method} type="button" className={i === active ? own.on : ''} aria-pressed={i === active} onClick={() => setActive(i)}><span>{label(r.method)}</span><b>{money(amounts[i])}</b></button>)}</div>
+    </div>
+    <NumberPad key={`${current.method}${fills}`} fresh mode="money" digits={current.digits ?? padDigits('money', amounts[active])} onChange={write} onEnter={confirm} />
+    {problem ? <div className={own.short}><p className={styles.bad} role="alert">{problem}</p>{left !== 0 && rows.length > 1 && <button type="button" className={styles.soft} onClick={() => { write(padDigits('money', Math.max(round2(amounts[active] + left), 0))); setFills(n => n + 1); }}>Acertar em {label(current.method)}</button>}</div>
+      : <button type="button" className={styles.go} onClick={confirm}>Usar estas formas</button>}
   </section></div>;
 }
 
