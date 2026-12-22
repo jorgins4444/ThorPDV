@@ -19,6 +19,8 @@ export default async function SalesOptionsPage(){
       card_brands:options.card_brands,
       card_acquirers:options.card_acquirers,
       credit_installments:options.credit_installments,
+      card_interest_to_customer:options.card_interest_to_customer,
+      fees_ready:options.fees_ready,
       session_rules:options.session_rules,
     }}/>
   </AdvancedShell>;

@@ -16,11 +16,18 @@ const money=(v:number)=>new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,m
 const fit=(s:string,n:number)=>{const x=(s||'').replace(/\s+/g,' ').trim();return x.length>n?x.slice(0,n):x.padEnd(n,' ')};
 const right=(s:string,n:number)=>String(s).slice(-n).padStart(n,' ');
 
+/** Pagamento em uma linha ou, quando não cabe (várias formas, juros), quebrado em palavras abaixo do título. */
+function paymentLines(payment:string){
+ if(payment.length<=30)return [`${fit('PAGAMENTO',14)}${right(payment,30)}`];
+ const rows=['PAGAMENTO'];let row='';
+ for(const word of payment.replace(/\u00a0/g,' ').split(' ')){if(row&&row.length+word.length+1>44){rows.push(row);row=word;}else row=row?`${row} ${word}`:word;}
+ return [...rows,row];
+}
 export function build44(data:ReceiptData,model:Model){
  const W=44;const line='-'.repeat(W);const out:string[]=[];const center=(s:string)=>{const t=s.slice(0,W);return ' '.repeat(Math.max(0,Math.floor((W-t.length)/2)))+t};
  out.push(center(model==='nfce'?'NFC-e / CUPOM DE VENDA':'PRE-VENDA / CUPOM DE VENDA'));out.push(center('THORGESTAO'));out.push(line);out.push(`Venda: ${String(data.number??'—')}`);out.push(`Data : ${data.date??new Date().toLocaleString('pt-BR')}`);if(data.customer)out.push(`Cliente: ${data.customer}`.slice(0,W));if(data.document)out.push(`${documentLabel(data.document)}: ${fmtDocument(data.document)}`);out.push(line);out.push('ITEM  QTD   V.UNIT      TOTAL');out.push(line);
  data.items.forEach((i,idx)=>{out.push(`${String(idx+1).padStart(3,'0')} ${fit(i.name,40)}`.slice(0,W));const total=i.quantity*i.price-i.discount;out.push(`${right(String(i.quantity),7)} ${right(money(i.price),12)} ${right(money(total),14)}`.slice(0,W));if(i.discount>0)out.push(`    Desc. item: -${money(i.discount)}`.slice(0,W));});
- out.push(line);out.push(`${fit('SUBTOTAL',24)}${right(money(data.subtotal),20)}`);if(data.discount>0)out.push(`${fit('DESCONTO',24)}${right('-'+money(data.discount),20)}`);out.push(`${fit('TOTAL',24)}${right(money(data.total),20)}`);if(data.payment)out.push(`${fit('PAGAMENTO',14)}${right(data.payment,30)}`);if(data.change&&data.change>0)out.push(`${fit('TROCO',24)}${right(money(data.change),20)}`);out.push(line);out.push(center(model==='nfce'?'NFC-e: emissao fiscal validada':'Documento sem valor fiscal'));out.push(center('Obrigado pela preferencia!'));return out.join('\n');
+ out.push(line);out.push(`${fit('SUBTOTAL',24)}${right(money(data.subtotal),20)}`);if(data.discount>0)out.push(`${fit('DESCONTO',24)}${right('-'+money(data.discount),20)}`);out.push(`${fit('TOTAL',24)}${right(money(data.total),20)}`);if(data.payment)out.push(...paymentLines(data.payment));if(data.change&&data.change>0)out.push(`${fit('TROCO',24)}${right(money(data.change),20)}`);out.push(line);out.push(center(model==='nfce'?'NFC-e: emissao fiscal validada':'Documento sem valor fiscal'));out.push(center('Obrigado pela preferencia!'));return out.join('\n');
 }
 
 export function printText(text:string){

@@ -162,7 +162,7 @@ export function TotemApp() {
     if (block) { setPayError(block); return; }
     setSaving(true); setPayError('');
     const createdAt = new Date().toISOString();
-    const labels = [...new Set([...r.payments.map(p => p.label), ...(r.term ? [r.term.label] : [])])].join(' + ');
+    const labels = [...new Set([...r.payments.map(p => p.interest ? `${p.label} (+ ${money(p.interest)} de juros)` : p.label), ...(r.term ? [r.term.label] : [])])].join(' + ');
     const sale: QueuedSale = {
       id: newId(), staffId: snapshot.staffId, createdAt, offline: !connected, status: 'pending', lines: cart, subtotal, discount, total, change: r.change,
       payment: labels, customer: customer?.id ? customer.name : customer ? 'Consumidor' : '', document: customer?.document ?? '', orderId: order?.id,
@@ -172,7 +172,7 @@ export function TotemApp() {
           customer_id: customer?.id || null, consumer_document: customer && !customer.id ? customer.document : null, document_model: docModel,
           price_table_id: catalog?.tableId ?? null, channel: 'pdv', discount,
           items: cart.map(l => ({ product_id: l.product_id, quantity: l.quantity, discount: l.discount })),
-          payments: r.payments.map(p => ({ method: p.method, amount: p.amount, ...(p.acquirer ? { provider: p.acquirer, card_brand_code: p.brand, card_acquirer_cnpj: p.acquirer, card_installments: p.installments ?? 1 } : {}) })),
+          payments: r.payments.map(p => ({ method: p.method, amount: p.amount, ...(p.acquirer ? { provider: p.acquirer, card_brand_code: p.brand, card_acquirer_cnpj: p.acquirer, card_installments: p.installments ?? 1 } : {}), ...(p.interest ? { interest_amount: p.interest } : {}) })),
           ...(r.term ? { term: { payment_term_id: r.term.payment_term_id, installments: r.term.installments } } : {}),
         },
       },

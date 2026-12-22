@@ -5,7 +5,7 @@ import { api, kvDelete, kvGet, kvSet, queueAll, queueDelete, queueGet, queuePut,
 import { num, type QueuedSale, type TotemProduct } from '@/lib/totem/rules';
 
 type Row = Record<string, unknown>;
-export type TotemOptions = { payment_methods: Row[]; payment_terms: Row[]; card_brands: Row[]; card_acquirers: Row[]; credit_installments: Row[] };
+export type TotemOptions = { payment_methods: Row[]; payment_terms: Row[]; card_brands: Row[]; card_acquirers: Row[]; credit_installments: Row[]; card_interest_to_customer?: boolean };
 export type SelfOrder = { id: string; number: number; customer_name: string | null; consumer_document: string | null; payment_method: string; total: number; created_at: string; kiosk: string | null; items: { product_id: string; name: string; quantity: number; price: number }[] };
 export type Snapshot = { staffId: string; operator: string; branch: string; cash: { business_date: string; pos: string } | null; selfService: boolean; options: TotemOptions; at: string };
 type Catalog = { products: TotemProduct[]; tableId: string | null; at: string };

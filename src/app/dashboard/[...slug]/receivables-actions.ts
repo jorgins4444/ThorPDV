@@ -45,8 +45,18 @@ export async function erpClassifyReceivable(entryId:string,payload:Record<string
 export async function erpSettleReceivable(entryId:string,payload:Record<string,unknown>){
   const pToken=await token();
   const supabase=await createClient();
-  const {data,error}=await supabase.rpc('erp_term_receivable_settle',{p_token:pToken,p_entry_id:entryId,p_payload:payload});
+  const late=Number(payload.late_fee||0)+Number(payload.late_interest||0)>0;
+  const {data,error}=await supabase.rpc(late?'erp_receivable_settle_late':'erp_term_receivable_settle',{p_token:pToken,p_entry_id:entryId,p_payload:payload});
   if(error)return {ok:false,error:error.message};
+  return (data??{ok:false}) as Record<string,unknown>;
+}
+
+/** Multa e juros da parcela na data do recebimento. Sem a migração, devolve ok:false e nada é sugerido. */
+export async function erpReceivableLatePreview(entryId:string,date:string){
+  const pToken=await token();
+  const supabase=await createClient();
+  const {data,error}=await supabase.rpc('erp_receivable_late_preview',{p_token:pToken,p_entry_id:entryId,p_date:date});
+  if(error)return {ok:false,error:error.code==='PGRST202'?'late_not_installed':error.message};
   return (data??{ok:false}) as Record<string,unknown>;
 }
 

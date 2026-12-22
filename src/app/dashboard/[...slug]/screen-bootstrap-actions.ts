@@ -50,8 +50,16 @@ export async function productStudioScreenBootstrap(){
   };
 }
 
+/** Quem paga os juros do parcelamento no cartão. Sem a migração, a venda segue como antes. */
+async function cardInterestToCustomer(){
+  const pToken=await token();
+  const supabase=await createClient();
+  const {data:raw}=await supabase.rpc('erp_sales_fees_get',{p_token:pToken});
+  return obj(raw).card_interest_to_customer===true;
+}
+
 export async function saleScreenBootstrap(){
-  const r=await bootstrap('sale');
+  const [r,chargeInterest]=await Promise.all([bootstrap('sale'),cardInterestToCustomer()]);
   const options=obj(r.sales_options);
   const branchConfig=obj(r.branch_config);
   const settings=obj(branchConfig.settings);
@@ -73,6 +81,7 @@ export async function saleScreenBootstrap(){
       card_brands:cardBrands,
       card_acquirers:acquirers,
       credit_installments:Array.isArray(options.credit_installments)?options.credit_installments as Row[]:[],
+      card_interest_to_customer:chargeInterest,
     },
     sessionRules:obj(parameters.sales_session),
   };
