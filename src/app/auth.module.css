@@ -1,0 +1,83 @@
+/* Login e troca de senha com a identidade do ThorGestão (verde do menu + roxo das ações). */
+.page {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(320px, 0.9fr) minmax(0, 1.1fr);
+  background: var(--color-bg);
+  color: var(--color-text);
+  color-scheme: light;
+  font-family: var(--font-family);
+}
+
+.brandPanel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-7);
+  padding: var(--space-8) clamp(28px, 5vw, 64px);
+  background: linear-gradient(180deg, #00a865, #009456);
+  color: #fff;
+}
+.logo { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 26px; font-weight: 900; color: #fff; }
+.logo span { font-size: 34px; }
+.logo b { color: #c9ffe5; }
+.pitch h2 { margin: 0 0 var(--space-3); font-size: clamp(26px, 3vw, 36px); line-height: 1.1; letter-spacing: -0.02em; }
+.pitch p { margin: 0; max-width: 420px; color: rgba(255, 255, 255, 0.86); font-size: var(--font-size-md); line-height: 1.6; }
+.pitch ul { margin: var(--space-6) 0 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); font-size: var(--font-size-md); }
+.pitch li::before { content: '✓'; margin-right: var(--space-2); color: #c9ffe5; font-weight: 900; }
+.footnote { margin: 0; font-size: var(--font-size-sm); color: rgba(255, 255, 255, 0.72); }
+
+.formSide { display: grid; place-items: center; padding: var(--space-7) var(--space-4); }
+.card {
+  width: min(420px, 100%);
+  padding: var(--space-7);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+.card h1 { margin: 0 0 var(--space-2); font-size: var(--font-size-2xl); letter-spacing: -0.02em; }
+.lead { margin: 0 0 var(--space-6); color: var(--color-text-muted); font-size: var(--font-size-md); line-height: 1.55; }
+
+.form { display: grid; gap: var(--space-4); }
+.field { display: grid; gap: 6px; }
+.field label { font-size: var(--font-size-sm); font-weight: 700; color: var(--color-text); }
+.field input {
+  height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  outline: none;
+}
+.field input::placeholder { color: var(--color-text-subtle); }
+.field input:focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--color-focus-ring); }
+
+.submit {
+  height: 46px;
+  margin-top: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: #fff;
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: 800;
+  cursor: pointer;
+}
+.submit:hover { background: var(--color-primary-strong); }
+.submit:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+
+.error,
+.notice { margin: 0 0 var(--space-4); padding: var(--space-3); border-radius: var(--radius-sm); font-size: var(--font-size-sm); line-height: 1.45; }
+.error { background: var(--color-danger-soft); color: var(--color-danger); }
+.notice { background: var(--color-success-soft); color: var(--color-success-strong); }
+
+@media (max-width: 860px) {
+  .page { grid-template-columns: 1fr; }
+  .brandPanel { padding: var(--space-6) var(--space-5); gap: var(--space-4); }
+  .pitch ul, .footnote { display: none; }
+}

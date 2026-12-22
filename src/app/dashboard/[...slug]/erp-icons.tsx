@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 
-export type ErpIconName = 'home' | 'cart' | 'package' | 'warehouse' | 'truck' | 'cash' | 'receipt' | 'users' | 'chart' | 'settings' | 'search';
+export type ErpIconName = 'home' | 'cart' | 'package' | 'warehouse' | 'truck' | 'cash' | 'receipt' | 'users' | 'chart' | 'settings' | 'search' | 'chevronLeft' | 'chevronRight';
 
 const paths: Record<ErpIconName, ReactElement> = {
   home: <><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/></>,
@@ -14,6 +14,8 @@ const paths: Record<ErpIconName, ReactElement> = {
   chart: <><path d="M3.5 3.5v17h17"/><path d="M8 16v-4.5M12.5 16V7.5M17 16v-6.5"/></>,
   settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4.9a7.6 7.6 0 0 0-2.6-1.5L14 2.4h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.4l-2.4-.9-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4.9 2-3.4z"/></>,
   search: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></>,
+  chevronLeft: <path d="m15 6-6 6 6 6"/>,
+  chevronRight: <path d="m9 6 6 6-6 6"/>,
 };
 
 export function ErpIcon({ name, size = 16 }: { name: ErpIconName; size?: number }) {
