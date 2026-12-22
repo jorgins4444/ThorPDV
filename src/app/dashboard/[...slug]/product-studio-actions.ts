@@ -60,7 +60,22 @@ export async function productStudioFilteredIds(search?:string,filters:ProductLis
   return {ok:Boolean(r.ok),error:r.error,ids,total:Number(r.total||ids.length)};
 }
 export async function productStudioSetActive(productId:string,active:boolean){const p=await token();return rpc('erp_product_set_active_v1',{p_token:p,p_product:productId,p_active:active});}
-export async function productStudioBulkUpdate(productIds:string[],patch:Record<string,unknown>){const p=await token();return rpc('erp_product_bulk_update_v1',{p_token:p,p_product_ids:productIds,p_patch:patch});}
+export async function productStudioBulkUpdate(productIds:string[],patch:Record<string,unknown>):Promise<RpcResult>{
+  const p=await token();
+  const {self_service:allow,...rest}=patch;
+  const others=Object.keys(rest).length>0;
+  let result:RpcResult={ok:false,error:'no_changes'};
+  if(others){
+    result=await rpc('erp_product_bulk_update_v1',{p_token:p,p_product_ids:productIds,p_patch:rest});
+    if(!result.ok||typeof allow!=='boolean')return result;
+  }
+  if(typeof allow!=='boolean')return result;
+  // Depois dos outros campos: "pesável" muda quais produtos aparecem no totem.
+  const totem=await rpc('erp_product_self_service_set',{p_token:p,p_product_ids:productIds,p_allow:allow});
+  if(totem.ok)return {...result,...totem};
+  const reason=/erp_product_self_service_set/.test(String(totem.error))?'aplique a migração 20261229120000_self_service_products.sql':String(totem.error??'erro');
+  return {ok:false,error:`${others?'Os outros campos foram alterados, mas a':'A'} autorização no autoatendimento não foi gravada: ${reason}.`};
+}
 export async function productStudioDetail(productId:string){
   const p=await token();const r=await rpc('erp_product_detail_v2',{p_token:p,p_product:productId});
   if(r.ok&&r.data&&!Array.isArray(r.data))r.data=enrichProductHistory(r.data);

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { fmtDocument } from '@/lib/br-document';
 import { money } from '@/lib/totem/rules';
 import { selfServiceGet, selfServiceKioskSave, selfServiceOrderCancel, selfServiceSettingsSave } from './actions';
+import { ProductPicker } from './product-picker';
 import styles from './self-service.module.css';
 
 type Kiosk = { id: string; name: string; active: boolean; activated: boolean; last_seen_at: string | null; branch: string; waiting_code: boolean };
@@ -14,6 +15,8 @@ type Data = { settings: Settings; available_methods: { code: string; name: strin
 
 const ERRORS: Record<string, string> = {
   migration_missing: 'O banco ainda não tem o Autoatendimento. Aplique a migração 20261226100000_totem_and_self_service.sql.',
+  products_migration_missing: 'O banco ainda não tem a lista de produtos do totem. Aplique a migração 20261229120000_self_service_products.sql.',
+  no_products_selected: 'Selecione pelo menos um produto.',
   module_disabled: 'O módulo Autoatendimento não está ligado para esta empresa. A ativação é feita no ThorControl.',
   invalid_session: 'Sua sessão terminou. Entre novamente.',
   method_required: 'Deixe pelo menos uma forma de pagamento.',
@@ -47,6 +50,8 @@ export function SelfServiceWorkspace() {
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 15_000);
     return () => { window.clearTimeout(start); window.clearInterval(timer); };
   }, [load]);
+
+  const reload = useCallback(() => void load(), [load]);
 
   async function run(work: () => Promise<{ ok?: boolean; error?: string; [k: string]: unknown }>, done: string) {
     setBusy(true); setNote(''); setError('');
@@ -88,7 +93,8 @@ export function SelfServiceWorkspace() {
     </section>
 
     <section className={styles.block}>
-      <header><div><h2>Produtos no totem</h2><p><b>{data.product_count}</b> {data.product_count === 1 ? 'produto liberado' : 'produtos liberados'}. Para liberar, marque Autoatendimento no cadastro do produto.{data.blocked_count > 0 && ` ${data.blocked_count} marcado(s) não aparece(m) por precisar do operador: pesável, fracionado, com controle de idade ou grade.`}</p></div><Link href="/dashboard/produtos" prefetch={false} className={styles.link}>Abrir Produtos</Link></header>
+      <header><div><h2>Produtos no totem</h2><p><b>{data.product_count}</b> {data.product_count === 1 ? 'produto liberado' : 'produtos liberados'}. Ligue aqui o que o cliente pode comprar. É a mesma marcação do cadastro de produtos.{data.blocked_count > 0 && ` ${data.blocked_count} marcado(s) não aparece(m) por precisar do operador: pesável, fracionado, com controle de idade ou grade.`}</p></div><Link href="/dashboard/produtos" prefetch={false} className={styles.link}>Abrir Produtos</Link></header>
+      <ProductPicker explain={explain} onChanged={reload} />
     </section>
 
     <form className={styles.block} onSubmit={e => { e.preventDefault(); void run(() => selfServiceSettingsSave(form), 'Configurações salvas. Os totens atualizam em até um minuto.'); }}>
