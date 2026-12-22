@@ -3,6 +3,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { syncDomains, vercelConfig } from '@/lib/vercel-domains';
 
 const SESSION_COOKIE = 'thorpdv_test_session';
 export type DigitalResult = { ok?: boolean; error?: string; [key: string]: unknown };
@@ -21,7 +22,15 @@ async function call(name: string, args: Record<string, unknown>): Promise<Digita
 }
 
 export async function digitalStoreGet() { return call('erp_digital_store_get', {}); }
-export async function digitalStoreSave(payload: Record<string, unknown>) { return call('erp_digital_store_save', { p_payload: payload }); }
+export async function digitalStoreSave(payload: Record<string, unknown>): Promise<DigitalResult> {
+  const saved = await call('erp_digital_store_save', { p_payload: payload });
+  const config = vercelConfig();
+  if (!saved.ok || !config || payload.published !== true) return saved;
+  // Os endereços vêm do banco, já validados. Se a Vercel falhar, a loja continua salva.
+  const store = await call('erp_digital_store_get', {});
+  if (!store.ok) return saved;
+  return { ...saved, ...await syncDomains(config, [String(store.auto_address ?? ''), String(payload.custom_domain ? store.custom_domain ?? '' : '')], true) };
+}
 export async function digitalCategorySave(payload: Record<string, unknown>) { return call('erp_digital_category_save', { p_payload: payload }); }
 export async function digitalBannerSave(payload: Record<string, unknown>) { return call('erp_digital_banner_save', { p_payload: payload }); }
 export async function digitalProductSet(payload: Record<string, unknown>) { return call('erp_digital_product_set', { p_payload: payload }); }

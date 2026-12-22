@@ -2,6 +2,8 @@
 
 /* eslint-disable @next/next/no-img-element -- miniaturas de endereços livres do lojista */
 
+import { platformAddress } from '@/lib/tenant/address';
+import type { DomainStatus } from '@/lib/vercel-domains';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -124,7 +126,8 @@ export function DigitalRetailWorkspace({ initialTab = 'loja', initialData }: { i
       const r = await action();
       if (!r.ok) { setNotice({ kind: 'error', text: errorText(r) }); return false; }
       await reload(keepDraft);
-      setNotice({ kind: 'ok', text: okText });
+      const pending = ((r.domains as DomainStatus[] | undefined) ?? []).filter(d => d.state !== 'active');
+      setNotice(pending.length ? { kind: 'error', text: `${okText} Falta para o endereço abrir: ${pending.map(d => d.records.length ? d.records.map(x => `no DNS, criar ${x.type} ${x.name} → ${x.value}`).join('; ') : `${d.name}: ${d.detail ?? 'aguardando a Vercel'}`).join('; ')}.` } : { kind: 'ok', text: okText });
       return true;
     } finally { setBusy(false); }
   }
@@ -146,7 +149,7 @@ export function DigitalRetailWorkspace({ initialTab = 'loja', initialData }: { i
   if (!data || !draft || !view) return <div className={styles.loading}>Carregando a loja...</div>;
 
   const mainDomain = str(data.main_domain);
-  const autoAddress = mainDomain ? `${draft.slug}.${mainDomain}` : '';
+  const autoAddress = platformAddress(draft.slug, mainDomain);
   const openUrl = draft.custom_domain ? `https://${draft.custom_domain}` : autoAddress ? `https://${autoAddress}` : `/loja/${draft.slug}`;
   const theme = resolveTheme(draft.template, draft.theme);
   const setTheme = (patch: Partial<StoreTheme>) => setDraft(d => d && ({ ...d, theme: { ...d.theme, ...patch } }));
@@ -194,7 +197,7 @@ export function DigitalRetailWorkspace({ initialTab = 'loja', initialData }: { i
       <section className={styles.card}>
         <h3>Endereço da loja</h3>
         <label>Endereço automático (subdomínio)
-          <span className={styles.suffix}><input value={draft.slug} onChange={e => set({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })} maxLength={63} /><em>.{mainDomain || 'domínio principal'}</em></span>
+          <span className={styles.suffix}><input value={draft.slug} onChange={e => set({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })} maxLength={63} /><em>{mainDomain ? platformAddress('x', mainDomain).slice(1) : '.domínio principal'}</em></span>
         </label>
         <p className={styles.hint}>{autoAddress ? <>Sua loja: <a href={`https://${autoAddress}`} target="_blank" rel="noopener noreferrer"><b>{autoAddress}</b></a></> : 'O domínio principal ainda não foi definido no ThorControl.'} Também abre em <Link href={`/loja/${draft.slug}`} target="_blank"><b>/loja/{draft.slug}</b></Link>.</p>
         <label>Domínio próprio <em>(opcional)</em><input value={draft.custom_domain} onChange={e => set({ custom_domain: e.target.value })} placeholder="www.minhaloja.com.br" /></label>
@@ -202,8 +205,8 @@ export function DigitalRetailWorkspace({ initialTab = 'loja', initialData }: { i
           <b>Como ligar o domínio próprio</b>
           <ol>
             <li>No provedor do domínio (Registro.br, GoDaddy…), crie um registro <code>CNAME</code> de <code>www</code> para <code>cname.vercel-dns.com</code>. Para o domínio sem www, use um registro <code>A</code> para <code>76.76.21.21</code>.</li>
-            <li>Peça ao suporte Thor para adicionar o domínio ao projeto na Vercel, que emite o certificado HTTPS.</li>
-            <li>Salve o domínio aqui. A propagação do DNS pode levar algumas horas.</li>
+            <li>Salve o domínio aqui. Ele é cadastrado na Vercel, que emite o certificado HTTPS; se faltar algo no DNS, o aviso aparece ao salvar.</li>
+            <li>A propagação do DNS pode levar algumas horas.</li>
           </ol>
         </div>
       </section>

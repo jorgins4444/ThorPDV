@@ -9,6 +9,6 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'Autoatendimento', statusBarStyle: 'black-translucent' },
   robots: { index: false },
 };
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#5b21b6' };
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#00591f' };
 
 export default function Layout({ children }: { children: ReactNode }) { return children; }

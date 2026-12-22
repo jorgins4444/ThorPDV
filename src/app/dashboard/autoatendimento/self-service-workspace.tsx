@@ -95,7 +95,7 @@ export function SelfServiceWorkspace() {
       <header><div><h2>Tela do cliente</h2><p>O autoatendimento não tem desconto, venda a prazo nem crédito da loja.</p></div></header>
       <div className={styles.columns}>
         <label>Nome da loja<input value={form.title} maxLength={60} onChange={e => set('title', e.target.value)} /></label>
-        <label>Chamada inicial<input value={form.welcome} maxLength={120} onChange={e => set('welcome', e.target.value)} /></label>
+        <label>Frase abaixo do nome<input value={form.welcome} maxLength={120} onChange={e => set('welcome', e.target.value)} /></label>
         <label>Aviso no fim do pedido<input value={form.finish_message} maxLength={160} onChange={e => set('finish_message', e.target.value)} /></label>
         <label>Apagar pedido sem uso após (segundos)<input type="number" min={30} max={600} value={form.idle_seconds} onChange={e => set('idle_seconds', Number(e.target.value))} /></label>
       </div>
