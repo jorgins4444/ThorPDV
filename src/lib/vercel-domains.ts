@@ -30,14 +30,16 @@ async function api(config: VercelConfig, path: string, body?: Row) {
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const data = await response.json().catch(() => ({})) as Row;
-    return { status: response.status, data, message: String((data.error as Row | undefined)?.message ?? '') };
+    const error = data.error as Row | undefined;
+    return { status: response.status, data, message: String(error?.message ?? ''), invalidToken: response.status === 401 || error?.invalidToken === true };
   } catch { return { status: 0, data: {} as Row, message: 'A Vercel não respondeu.' }; }
 }
 
 const projectPath = (config: VercelConfig, version: string) => `/${version}/projects/${encodeURIComponent(config.project)}/domains`;
-const failure = (name: string, r: { status: number; message: string }): DomainStatus => ({
+const failure = (name: string, r: { status: number; message: string; invalidToken?: boolean }): DomainStatus => ({
   name, state: 'error', records: [],
-  detail: r.status === 401 || r.status === 403 ? 'A Vercel recusou o token (sem permissão para este projeto ou domínio).'
+  detail: r.invalidToken ? 'A Vercel recusou o token: o valor de THOR_VERCEL_TOKEN não é um token válido. Cole-o de novo na Vercel e faça um novo deploy.'
+    : r.status === 403 ? `A Vercel recusou o token: ele é válido, mas não tem permissão para este projeto ou time.${r.message ? ` Resposta: ${r.message}` : ''}`
     : r.status === 429 ? 'Limite de chamadas da Vercel atingido. Tente de novo em um minuto.'
     : r.status === 404 ? 'Projeto não encontrado na Vercel. Confira THOR_VERCEL_PROJECT e THOR_VERCEL_TEAM.'
     : r.message || `Erro ${r.status} na Vercel.`,

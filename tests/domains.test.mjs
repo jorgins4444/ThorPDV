@@ -60,7 +60,10 @@ test('posse pendente, endereço de outro projeto e token recusado', async () => 
   assert.equal(by(r, 'y-thorpdv.vercel.app').state, 'taken');
   const denied = await syncDomains(fake({ status: 403 }).config, ['a.com.br'], true);
   assert.equal(denied.domains[0].state, 'error');
-  assert.match(denied.domains[0].detail, /recusou o token/);
+  assert.match(denied.domains[0].detail, /sem permissão|não tem permissão/);
+  const reply = body => ({ token: 't', project: 'p', fetcher: async () => new Response(JSON.stringify(body), { status: 403 }) });
+  const bad = await syncDomains(reply({ error: { code: 'forbidden', message: 'Not authorized', invalidToken: true } }), ['a.com.br'], true);
+  assert.match(bad.domains[0].detail, /não é um token válido/);
 });
 test('muitas bases vão em lotes', async () => {
   const names = Array.from({ length: BATCH + 5 }, (_, i) => `b${i}-thorpdv.vercel.app`);
