@@ -3,11 +3,12 @@
 /* eslint-disable @next/next/no-img-element -- imagens de produto e banner vêm de endereços livres do lojista */
 
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
-import { googleFontsHref, resolveTheme } from '@/lib/digital-retail/templates';
+import { findTemplate, googleFontsHref, readableAccent, resolveTheme, socialUrl, storeCopy, storeNotices, textOn } from '@/lib/digital-retail/templates';
 import {
   brl, ORDER_ERRORS, PAYMENT_CHOICES, whatsappMessage, whatsappUrl,
   type OrderPayload, type OrderResult, type StoreProduct, type StoreView,
 } from '@/lib/digital-retail/types';
+import { Rail } from './rail';
 import styles from './storefront.module.css';
 
 type CartLine = { id: string; quantity: number };
@@ -16,6 +17,8 @@ type Customer = OrderPayload['customer'] & OrderPayload['delivery'] & { payment_
 
 const EMPTY_CUSTOMER: Customer = { name: '', phone: '', document: '', mode: 'delivery', postal_code: '', street: '', number: '', complement: '', district: '', city: '', state: '', reference: '', payment_method: 'PIX', notes: '' };
 const CUSTOMER_KEY = 'thor:loja:cliente:v1';
+const PAGE = 24;
+const bannerStyle = (b: { background: string; image_url: string }): CSSProperties | undefined => (b.background ? { background: b.background, ...(b.image_url ? {} : { color: textOn(b.background) }) } : undefined);
 
 function initials(name: string) {
   return name.split(/[\s-]+/).filter(w => /^\p{L}/u.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '•';
@@ -45,6 +48,7 @@ export function Storefront({ store, preview = false, createOrder }: {
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ number: number; url: string } | null>(null);
   const [slide, setSlide] = useState(0);
+  const [shown, setShown] = useState(PAGE);
 
   // Carrinho e dados do cliente ficam no aparelho do visitante (não na pré-visualização do editor).
   useEffect(() => {
@@ -62,7 +66,10 @@ export function Storefront({ store, preview = false, createOrder }: {
     try { localStorage.setItem(cartKey, JSON.stringify(cart)); } catch {}
   }, [cart, cartKey, preview]);
 
-  const banners = store.banners.filter(b => b.active);
+  // Na vitrine completa, com dois ou mais banners, o último vira a faixa do meio da página.
+  const activeBanners = store.banners.filter(b => b.active);
+  const middleBanner = theme.layout === 'complete' && activeBanners.length > 1 ? activeBanners[activeBanners.length - 1] : null;
+  const banners = middleBanner ? activeBanners.slice(0, -1) : activeBanners;
   useEffect(() => {
     if (banners.length < 2) return;
     const timer = window.setInterval(() => setSlide(s => (s + 1) % banners.length), 6000);
@@ -73,6 +80,8 @@ export function Storefront({ store, preview = false, createOrder }: {
   const categories = store.categories.filter(c => c.active && store.products.some(p => p.category_id === c.id));
   const featured = store.products.filter(p => p.featured).slice(0, 8);
   const filtered = store.products.filter(p => (!category || p.category_id === category) && (!search.trim() || p.name.toLowerCase().includes(search.trim().toLowerCase())));
+  const offers = store.products.filter(p => discountPercent(p) > 0 && p.stock > 0).sort((a, b) => discountPercent(b) - discountPercent(a)).slice(0, 10);
+  const pictureOf = (id: string) => store.products.find(p => p.category_id === id && p.image_url)?.image_url ?? '';
   const lines = cart.map(l => ({ ...l, product: byId.get(l.id) })).filter((l): l is CartLine & { product: StoreProduct } => Boolean(l.product));
   const count = lines.reduce((s, l) => s + l.quantity, 0);
   const total = lines.reduce((s, l) => s + l.quantity * l.product.price, 0);
@@ -138,14 +147,28 @@ export function Storefront({ store, preview = false, createOrder }: {
   }
 
   const vars = {
-    '--accent': theme.accent, '--accent-text': theme.accentText, '--bg': theme.background, '--surface': theme.surface,
+    '--accent': theme.accent, '--accent-ink': readableAccent(theme), '--accent-text': theme.accentText, '--bg': theme.background, '--surface': theme.surface,
     '--text': theme.text, '--muted': theme.muted, '--hero-from': theme.heroFrom, '--hero-to': theme.heroTo, '--hero-text': theme.heroText,
     '--radius': `${theme.radius}px`, '--heading': `'${theme.headingFont}', Georgia, serif`, '--body': `'${theme.bodyFont}', Arial, sans-serif`,
   } as CSSProperties;
 
-  const headline = content.headline || 'Encontre o que você procura.';
-  const subtitle = content.subtitle || 'Produtos selecionados, ofertas especiais e atendimento rápido.';
+  const copy = storeCopy(store.template, content);
   const cta = content.cta || 'Ver produtos';
+  const notices = storeNotices(content);
+  const instagram = socialUrl('instagram', content.instagram);
+  const facebook = socialUrl('facebook', content.facebook);
+  const whatsapp = store.whatsapp ? whatsappUrl(store.whatsapp, `Olá! Vim pelo catálogo da ${store.store_name}.`) : '';
+  const complete = theme.layout === 'complete';
+  const menu = theme.layout === 'menu';
+  const browsing = !category && !search.trim();
+  const ways = [store.delivery_enabled && 'Entrega', store.pickup_enabled && 'Retirada na loja'].filter(Boolean).join(' e ');
+
+  function openCategory(id: string) {
+    setCategory(id);
+    setSearch('');
+    setShown(PAGE);
+    document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   const activeBanner = banners[slide % Math.max(banners.length, 1)];
 
   const card = (p: StoreProduct) => {
@@ -161,22 +184,57 @@ export function Storefront({ store, preview = false, createOrder }: {
         {p.category_id && <small className={styles.cardTag}>{store.categories.find(c => c.id === p.category_id)?.name}</small>}
         <h3>{p.name}</h3>
         <div className={styles.price}>{brl(p.price)}{off > 0 && <s>{brl(p.base_price)}</s>}</div>
-        <button type="button" className={styles.add} onClick={() => add(p)} disabled={out}>{out ? 'Indisponível' : 'Adicionar'}</button>
+        <button type="button" className={styles.add} onClick={() => add(p)} disabled={out}>{out ? 'Indisponível' : copy.add}</button>
       </div>
     </article>;
   };
 
-  return <div className={`${styles.shop} ${preview ? styles.preview : ''}`} data-hero={theme.hero} data-card={theme.card} data-header={theme.header} style={vars}>
+  // Linha do cardápio: texto à esquerda, foto à direita, como nos aplicativos de comida.
+  const dish = (p: StoreProduct) => {
+    const off = discountPercent(p);
+    const out = p.stock <= 0;
+    return <article key={p.id} className={styles.dish}>
+      <button type="button" className={styles.dishMain} onClick={() => setDetail(p)} aria-label={`Ver ${p.name}`}>
+        <span className={styles.dishText}>
+          <b>{p.name}</b>
+          {p.description && <small>{p.description}</small>}
+          <span className={styles.price}>{brl(p.price)}{off > 0 && <s>{brl(p.base_price)}</s>}{off > 0 && <em>-{off}%</em>}</span>
+        </span>
+        {p.image_url && <img src={p.image_url} alt="" loading="lazy" />}
+      </button>
+      <button type="button" className={styles.dishAdd} onClick={() => add(p)} disabled={out} aria-label={`${copy.add} ${p.name}`}>{out ? 'Esgotado' : '+'}</button>
+    </article>;
+  };
+
+  const menuSections = [
+    ...categories.map(c => ({ id: c.id, name: c.name, items: filtered.filter(p => p.category_id === c.id) })),
+    { id: '', name: categories.length ? 'Outros itens' : copy.catalog, items: filtered.filter(p => !categories.some(c => c.id === p.category_id)) },
+  ].filter(x => x.items.length > 0);
+
+  const head = (small: string, title: string) => <div className={styles.sectionHead}><small>{small}</small><h2>{title}</h2></div>;
+
+  return <div className={`${styles.shop} ${preview ? styles.preview : ''}`} data-layout={theme.layout} data-hero={theme.hero} data-card={theme.card} data-header={theme.header} style={vars}>
     {/* React 19 sobe a folha de fontes para o <head>. */}
     <link rel="stylesheet" href={googleFontsHref(theme)} precedence="default" />
 
-    {content.announcement && <div className={styles.announcement}>{content.announcement}</div>}
+    {notices.length === 1 && <div className={styles.announcement}>{notices[0]}</div>}
+    {notices.length > 1 && <div className={`${styles.announcement} ${styles.notices}`}>
+      {[0, 1].map(copyIndex => <span key={copyIndex} aria-hidden={copyIndex === 1}>{[...notices, ...notices].map((n, i) => <i key={i} aria-hidden={i >= notices.length}>{n}</i>)}</span>)}
+    </div>}
+    {complete && (whatsapp || content.hours || instagram || facebook) && <div className={styles.strip}>
+      {whatsapp && <a href={whatsapp} target="_blank" rel="noopener noreferrer">Atendimento pelo WhatsApp</a>}
+      {content.hours && <span>{content.hours}</span>}
+      <span className={styles.stripEnd}>
+        {instagram && <a href={instagram} target="_blank" rel="noopener noreferrer">Instagram</a>}
+        {facebook && <a href={facebook} target="_blank" rel="noopener noreferrer">Facebook</a>}
+      </span>
+    </div>}
 
     <header className={styles.header}>
       <a className={styles.brand} href="#inicio">{store.store_name}</a>
       <label className={styles.search}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar produto..." aria-label="Buscar produto" />
+        <input value={search} onChange={e => { setSearch(e.target.value); setShown(PAGE); }} placeholder={complete ? 'O que você procura?' : 'Buscar produto...'} aria-label="Buscar produto" />
       </label>
       <button type="button" className={styles.cartButton} onClick={() => { setStep('cart'); setDrawer(true); }}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11h10.8L21 7H6.2" /><circle cx="9" cy="20" r="1.4" /><circle cx="17" cy="20" r="1.4" /></svg>
@@ -184,8 +242,13 @@ export function Storefront({ store, preview = false, createOrder }: {
       </button>
     </header>
 
+    {complete && categories.length > 0 && <nav className={styles.catBar} aria-label="Categorias">
+      <button type="button" aria-current={!category} onClick={() => openCategory('')}>Todos os produtos</button>
+      {categories.map(c => <button type="button" key={c.id} aria-current={category === c.id} onClick={() => openCategory(c.id)}>{c.name}</button>)}
+    </nav>}
+
     <section id="inicio" className={styles.hero}>
-      {activeBanner ? <a className={styles.banner} href={activeBanner.link_url || '#produtos'} style={activeBanner.background ? { background: activeBanner.background } : undefined}>
+      {activeBanner ? <a className={styles.banner} href={activeBanner.link_url || '#produtos'} style={bannerStyle(activeBanner)}>
         {activeBanner.image_url && <img src={activeBanner.image_url} alt={activeBanner.title || ''} />}
         {(activeBanner.title || activeBanner.subtitle) && <div className={styles.bannerText}>
           {activeBanner.title && <strong>{activeBanner.title}</strong>}
@@ -194,33 +257,62 @@ export function Storefront({ store, preview = false, createOrder }: {
         {banners.length > 1 && <div className={styles.dots}>{banners.map((b, i) => <button key={b.id} type="button" aria-label={`Banner ${i + 1}`} className={i === slide % banners.length ? styles.dotOn : ''} onClick={e => { e.preventDefault(); setSlide(i); }} />)}</div>}
       </a> : <div className={styles.heroInner}>
         <div className={styles.heroText}>
-          <small>{content.announcement && theme.hero === 'promo' ? 'Ofertas' : 'Catálogo digital'}</small>
-          <h1>{headline}</h1>
-          <p>{subtitle}</p>
+          <small>{findTemplate(store.template).copy ? findTemplate(store.template).kicker : content.announcement && theme.hero === 'promo' ? 'Ofertas' : 'Catálogo digital'}</small>
+          <h1>{copy.headline}</h1>
+          <p>{copy.subtitle}</p>
+          {menu && <ul className={styles.facts}>{ways && <li>{ways}</li>}{content.hours && <li>{content.hours}</li>}{content.address && <li>{content.address}</li>}</ul>}
           <a className={styles.cta} href="#produtos">{cta}</a>
         </div>
-        {theme.hero === 'split' && <div className={styles.heroArt}><span>✦</span><strong>Ofertas<br />da semana</strong><small>Novidades para você</small></div>}
-        {theme.hero === 'promo' && <div className={styles.promoSeal}><small>até</small><strong>{Math.max(0, ...store.products.map(discountPercent)) || 30}%</strong><small>de desconto</small></div>}
+        {theme.hero === 'split' && featured.some(p => p.image_url) ? <div className={styles.heroPhotos}>{featured.filter(p => p.image_url).slice(0, 2).map(p => <button type="button" key={p.id} onClick={() => setDetail(p)} aria-label={`Ver ${p.name}`}><img src={p.image_url} alt="" /></button>)}</div>
+          : theme.hero === 'split' && <div className={styles.heroArt}><span>✦</span><strong>Ofertas<br />da semana</strong><small>Novidades para você</small></div>}
+        {theme.hero === 'promo' && offers.length > 0 && <div className={styles.promoSeal}><small>até</small><strong>{discountPercent(offers[0])}%</strong><small>de desconto</small></div>}
       </div>}
     </section>
 
-    {theme.hero === 'promo' && <div className={styles.ticker} aria-hidden="true"><span>Ofertas por tempo limitado · Peça pelo WhatsApp · Entrega rápida · Ofertas por tempo limitado · Peça pelo WhatsApp · Entrega rápida ·</span></div>}
+    {theme.hero === 'promo' && theme.layout === 'simple' && <div className={styles.ticker} aria-hidden="true"><span>Ofertas por tempo limitado · Peça pelo WhatsApp · Entrega rápida · Ofertas por tempo limitado · Peça pelo WhatsApp · Entrega rápida ·</span></div>}
 
     <main id="produtos" className={styles.main}>
-      {categories.length > 0 && <nav className={styles.categories} aria-label="Categorias">
-        <button type="button" className={!category ? styles.catOn : ''} onClick={() => setCategory('')}>Todos</button>
-        {categories.map(c => <button type="button" key={c.id} className={category === c.id ? styles.catOn : ''} onClick={() => setCategory(c.id)}>{c.name}</button>)}
-      </nav>}
-
-      {featured.length > 0 && !category && !search && <section className={styles.section}>
-        <div className={styles.sectionHead}><small>Selecionados para você</small><h2>Destaques</h2></div>
-        <div className={styles.grid}>{featured.map(card)}</div>
+      {complete && browsing && categories.length > 1 && <section className={styles.section}>
+        {head('Encontre mais rápido', 'Compre por categoria')}
+        <div className={styles.tall}>{categories.slice(0, 4).map(c => <button type="button" key={c.id} onClick={() => openCategory(c.id)}>
+          {pictureOf(c.id) && <img src={pictureOf(c.id)} alt="" loading="lazy" />}<span><b>{c.name}</b><small>Ver produtos</small></span>
+        </button>)}</div>
+        {categories.length > 4 && <div className={styles.rounds}>{categories.slice(4, 14).map(c => <button type="button" key={c.id} onClick={() => openCategory(c.id)}>
+          <span>{pictureOf(c.id) ? <img src={pictureOf(c.id)} alt="" loading="lazy" /> : initials(c.name)}</span>{c.name}
+        </button>)}</div>}
       </section>}
 
-      <section className={styles.section}>
-        <div className={styles.sectionHead}><small>Escolha com facilidade</small><h2>{category ? store.categories.find(c => c.id === category)?.name : 'Nosso catálogo'}</h2></div>
-        {filtered.length ? <div className={styles.grid}>{filtered.map(card)}</div>
-          : <p className={styles.empty}>{store.products.length ? 'Nenhum produto encontrado.' : 'Em breve, novos produtos por aqui.'}</p>}
+      {!complete && categories.length > 0 && <nav className={styles.categories} aria-label="Categorias">
+        <button type="button" className={!category ? styles.catOn : ''} onClick={() => { setCategory(''); setShown(PAGE); }}>Todos</button>
+        {categories.map(c => <button type="button" key={c.id} className={category === c.id ? styles.catOn : ''} onClick={() => { setCategory(c.id); setShown(PAGE); }}>{c.name}</button>)}
+      </nav>}
+
+      {featured.length > 0 && browsing && <section className={styles.section}>
+        {head('Selecionados para você', 'Destaques')}
+        {complete || menu ? <Rail label="Destaques">{featured.map(card)}</Rail> : <div className={styles.grid}>{featured.map(card)}</div>}
+      </section>}
+
+      {complete && browsing && middleBanner && <a className={`${styles.banner} ${styles.middle}`} href={middleBanner.link_url || '#catalogo'} style={bannerStyle(middleBanner)}>
+        {middleBanner.image_url && <img src={middleBanner.image_url} alt={middleBanner.title || ''} loading="lazy" />}
+        {(middleBanner.title || middleBanner.subtitle) && <div className={styles.bannerText}>
+          {middleBanner.title && <strong>{middleBanner.title}</strong>}
+          {middleBanner.subtitle && <span>{middleBanner.subtitle}</span>}
+        </div>}
+      </a>}
+
+      {complete && browsing && offers.length > 0 && <section className={`${styles.section} ${styles.offers}`}>
+        <div className={styles.offersSide}><small>Até {discountPercent(offers[0])}% de desconto</small><h2>Ofertas da loja</h2><p>Preços menores enquanto durar o estoque.</p></div>
+        <Rail label="Ofertas da loja">{offers.map(card)}</Rail>
+      </section>}
+
+      <section id="catalogo" className={styles.section}>
+        {(!menu || !browsing) && head(search.trim() ? `${filtered.length} ${filtered.length === 1 ? 'resultado' : 'resultados'}` : 'Escolha com facilidade', category ? store.categories.find(c => c.id === category)?.name ?? '' : copy.catalog)}
+        {!filtered.length ? <p className={styles.empty}>{store.products.length ? 'Nenhum produto encontrado.' : 'Em breve, novos produtos por aqui.'}</p>
+          : menu ? menuSections.map(x => <div key={x.id || 'outros'} className={styles.menuSection}>{!category && <h2>{x.name}</h2>}<div className={styles.dishes}>{x.items.map(dish)}</div></div>)
+          : <>
+            <div className={styles.grid}>{filtered.slice(0, shown).map(card)}</div>
+            {filtered.length > shown && <button type="button" className={styles.more} onClick={() => setShown(n => n + PAGE)}>Ver mais produtos ({filtered.length - shown})</button>}
+          </>}
       </section>
     </main>
 
@@ -229,11 +321,22 @@ export function Storefront({ store, preview = false, createOrder }: {
       <p>{content.about || 'Monte seu carrinho e finalize o pedido com a nossa equipe pelo WhatsApp.'}</p>
     </section>
 
+    {theme.layout !== 'simple' && <section className={styles.columns} aria-label="Informações da loja">
+      <div><b>{store.store_name}</b>{content.address && <span>{content.address}</span>}{instagram && <a href={instagram} target="_blank" rel="noopener noreferrer">Instagram</a>}{facebook && <a href={facebook} target="_blank" rel="noopener noreferrer">Facebook</a>}</div>
+      {categories.length > 0 && <div><b>Categorias</b>{categories.slice(0, 6).map(c => <button type="button" key={c.id} onClick={() => openCategory(c.id)}>{c.name}</button>)}</div>}
+      <div><b>Atendimento</b>{content.hours && <span>{content.hours}</span>}{ways && <span>{ways}</span>}{whatsapp && <a href={whatsapp} target="_blank" rel="noopener noreferrer">Falar no WhatsApp</a>}</div>
+      <div><b>Formas de pagamento</b>{PAYMENT_CHOICES.map(p => <span key={p}>{p}</span>)}</div>
+    </section>}
+
     <footer className={styles.footer}>
       <b>{store.store_name}</b>
       <span>{content.footer || `© ${new Date().getFullYear()} · Pedidos pelo WhatsApp`}</span>
-      {store.whatsapp && <a href={whatsappUrl(store.whatsapp, `Olá! Vim pelo catálogo da ${store.store_name}.`)} target="_blank" rel="noopener noreferrer">Atendimento via WhatsApp ↗</a>}
+      {whatsapp && <a href={whatsapp} target="_blank" rel="noopener noreferrer">Atendimento via WhatsApp ↗</a>}
     </footer>
+
+    {theme.layout !== 'simple' && whatsapp && !drawer && <a className={styles.whats} href={whatsapp} target="_blank" rel="noopener noreferrer" aria-label="Falar com a loja no WhatsApp">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.3-4A8 8 0 1 1 8.300 19z" /><path d="M9 9c0 3.500 2.500 6 6 6l.8-1.700-2-1-1 .9c-.9-.4-1.600-1.100-2-2l.9-1-1-2z" /></svg>
+    </a>}
 
     {count > 0 && !drawer && <button type="button" className={styles.floatingCart} onClick={() => { setStep('cart'); setDrawer(true); }}>
       Ver carrinho · {count} {count === 1 ? 'item' : 'itens'} · {brl(total)}

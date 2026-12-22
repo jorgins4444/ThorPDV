@@ -5,7 +5,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  CARD_STYLES, findTemplate, HEADER_STYLES, HERO_LAYOUTS, resolveTheme, STORE_FONTS, STORE_TEMPLATES,
+  CARD_STYLES, findTemplate, HEADER_STYLES, HERO_LAYOUTS, PAGE_LAYOUTS, resolveTheme, STORE_FONTS, STORE_TEMPLATES, storeCopy, withoutSeededTexts,
   type StoreContent, type StoreTheme,
 } from '@/lib/digital-retail/templates';
 import { brl, parseStoreView, type StoreView } from '@/lib/digital-retail/types';
@@ -14,6 +14,8 @@ import {
   digitalBannerSave, digitalCategorySave, digitalProductSearch, digitalProductSet, digitalStoreGet, digitalStoreSave,
   type DigitalResult,
 } from './actions';
+import { nicheLabel, nicheTemplate } from '@/lib/niches';
+import { erpNicheGet } from '../[...slug]/license-actions';
 import { PreviewFrame } from './preview-frame';
 import styles from './digital-retail.module.css';
 
@@ -63,6 +65,11 @@ const COLOR_FIELDS: { key: keyof StoreTheme; label: string }[] = [
   { key: 'heroFrom', label: 'Faixa: cor 1' }, { key: 'heroTo', label: 'Faixa: cor 2' }, { key: 'heroText', label: 'Faixa: texto' },
 ];
 
+type TemplateFilter = 'nicho' | 'todos' | 'varejo' | 'food' | 'servicos';
+const TEMPLATE_FILTERS: { id: TemplateFilter; label: string }[] = [
+  { id: 'nicho', label: 'Para o seu nicho' }, { id: 'todos', label: 'Todos' }, { id: 'varejo', label: 'Varejo' }, { id: 'food', label: 'Food' }, { id: 'servicos', label: 'Serviços' },
+];
+
 type Draft = {
   store_name: string; slug: string; custom_domain: string; whatsapp: string; published: boolean; price_table_id: string;
   show_out_of_stock: boolean; delivery_enabled: boolean; pickup_enabled: boolean;
@@ -76,7 +83,7 @@ function toDraft(d: Row): Draft {
     delivery_enabled: d.delivery_enabled !== false, pickup_enabled: d.pickup_enabled !== false,
     template: str(d.template) || 'varejo-moderno',
     theme: (d.theme && typeof d.theme === 'object' ? d.theme : {}) as Partial<StoreTheme>,
-    content: (d.content && typeof d.content === 'object' ? d.content : {}) as StoreContent,
+    content: withoutSeededTexts((d.content && typeof d.content === 'object' ? d.content : {}) as StoreContent),
   };
 }
 
@@ -96,6 +103,10 @@ export function DigitalRetailWorkspace({ initialTab = 'loja', initialData }: { i
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
+
+  const [niche, setNiche] = useState({ niche: '', segment: '' });
+  const [templateFilter, setTemplateFilter] = useState<TemplateFilter | null>(null);
+  useEffect(() => { let alive = true; void erpNicheGet().then(r => { if (alive) setNiche({ niche: r.niche ?? '', segment: r.segment ?? '' }); }); return () => { alive = false; }; }, []);
 
   const reload = useCallback(async (keepDraft = false) => {
     const r = await digitalStoreGet();
@@ -141,6 +152,12 @@ export function DigitalRetailWorkspace({ initialTab = 'loja', initialData }: { i
   const setTheme = (patch: Partial<StoreTheme>) => setDraft(d => d && ({ ...d, theme: { ...d.theme, ...patch } }));
   const setContent = (patch: Partial<StoreContent>) => setDraft(d => d && ({ ...d, content: { ...d.content, ...patch } }));
   const set = (patch: Partial<Draft>) => setDraft(d => d && ({ ...d, ...patch }));
+  // Recomendados: o modelo do segmento primeiro, depois os outros do mesmo nicho.
+  const suggested = nicheTemplate(niche.niche, niche.segment);
+  const forNiche = STORE_TEMPLATES.filter(t => t.id === suggested || t.niches.includes(niche.niche)).sort((a, b) => Number(b.id === suggested) - Number(a.id === suggested));
+  const filter: TemplateFilter = templateFilter ?? (forNiche.length ? 'nicho' : 'todos');
+  const templates = filter === 'nicho' ? forNiche : filter === 'todos' ? STORE_TEMPLATES : STORE_TEMPLATES.filter(t => t.group === filter);
+  const copy = storeCopy(draft.template, {});
   const dirty = JSON.stringify(toDraft(data)) !== JSON.stringify(draft);
 
   return <div className={styles.page}>
@@ -195,9 +212,13 @@ export function DigitalRetailWorkspace({ initialTab = 'loja', initialData }: { i
     {tab === 'aparencia' && <div className={styles.design}>
       <div className={styles.designSide}>
         <section className={styles.card}>
-          <h3>Templates</h3>
+          <h3>Modelos de loja</h3>
+          <div className={styles.chips} role="group" aria-label="Filtrar modelos">
+            {TEMPLATE_FILTERS.filter(f => f.id !== 'nicho' || forNiche.length > 0).map(f => <button type="button" key={f.id} aria-pressed={filter === f.id} onClick={() => setTemplateFilter(f.id)}>{f.label}</button>)}
+          </div>
+          {filter === 'nicho' && <p className={styles.hint}>Sugestões para {nicheLabel(niche.niche, niche.segment)}.</p>}
           <div className={styles.templates}>
-            {STORE_TEMPLATES.map(t => <button type="button" key={t.id} className={`${styles.template} ${draft.template === t.id ? styles.templateOn : ''}`} onClick={() => set({ template: t.id, theme: {} })} aria-pressed={draft.template === t.id}>
+            {templates.map(t => <button type="button" key={t.id} className={`${styles.template} ${draft.template === t.id ? styles.templateOn : ''}`} onClick={() => set({ template: t.id, theme: {} })} aria-pressed={draft.template === t.id}>
               <span className={styles.swatch} style={{ background: `linear-gradient(120deg, ${t.theme.heroFrom}, ${t.theme.heroTo})`, borderColor: t.theme.accent }}>
                 <i style={{ background: t.theme.accent }} /><i style={{ background: t.theme.surface }} /><i style={{ background: t.theme.background }} />
               </span>
@@ -213,6 +234,7 @@ export function DigitalRetailWorkspace({ initialTab = 'loja', initialData }: { i
           <div className={styles.form2}>
             <label>Fonte dos títulos<select value={theme.headingFont} onChange={e => setTheme({ headingFont: e.target.value })}>{STORE_FONTS.map(f => <option key={f}>{f}</option>)}</select></label>
             <label>Fonte do texto<select value={theme.bodyFont} onChange={e => setTheme({ bodyFont: e.target.value })}>{STORE_FONTS.map(f => <option key={f}>{f}</option>)}</select></label>
+            <label className={styles.full}>Formato da página<select value={theme.layout} onChange={e => setTheme({ layout: e.target.value as StoreTheme['layout'] })}>{PAGE_LAYOUTS.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
             <label>Topo da página<select value={theme.hero} onChange={e => setTheme({ hero: e.target.value as StoreTheme['hero'] })}>{HERO_LAYOUTS.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
             <label>Cartões de produto<select value={theme.card} onChange={e => setTheme({ card: e.target.value as StoreTheme['card'] })}>{CARD_STYLES.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
             <label>Cabeçalho<select value={theme.header} onChange={e => setTheme({ header: e.target.value as StoreTheme['header'] })}>{HEADER_STYLES.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
@@ -222,14 +244,18 @@ export function DigitalRetailWorkspace({ initialTab = 'loja', initialData }: { i
         <section className={styles.card}>
           <h3>Textos</h3>
           <div className={styles.form2}>
-            <label className={styles.full}>Faixa de aviso no topo <em>(opcional)</em><input value={draft.content.announcement ?? ''} onChange={e => setContent({ announcement: e.target.value })} placeholder="Frete grátis acima de R$ 150" maxLength={120} /></label>
-            <label className={styles.full}>Título principal<input value={draft.content.headline ?? ''} onChange={e => setContent({ headline: e.target.value })} maxLength={90} /></label>
-            <label className={styles.full}>Subtítulo<textarea rows={2} value={draft.content.subtitle ?? ''} onChange={e => setContent({ subtitle: e.target.value })} maxLength={240} /></label>
+            <label className={styles.full}>Faixa de aviso no topo <em>(opcional)</em><input value={draft.content.announcement ?? ''} onChange={e => setContent({ announcement: e.target.value })} placeholder="Entregamos no seu bairro | Peça pelo WhatsApp" maxLength={240} /><small>Para passar vários avisos, separe com |</small></label>
+            <label className={styles.full}>Título principal<input value={draft.content.headline ?? ''} onChange={e => setContent({ headline: e.target.value })} placeholder={copy.headline} maxLength={90} /></label>
+            <label className={styles.full}>Subtítulo<textarea rows={2} value={draft.content.subtitle ?? ''} onChange={e => setContent({ subtitle: e.target.value })} placeholder={copy.subtitle} maxLength={240} /></label>
             <label>Botão principal<input value={draft.content.cta ?? ''} onChange={e => setContent({ cta: e.target.value })} placeholder="Ver produtos" maxLength={30} /></label>
             <label>Rodapé<input value={draft.content.footer ?? ''} onChange={e => setContent({ footer: e.target.value })} placeholder="CNPJ, endereço ou horário" maxLength={160} /></label>
             <label className={styles.full}>Sobre a loja<textarea rows={3} value={draft.content.about ?? ''} onChange={e => setContent({ about: e.target.value })} maxLength={500} /></label>
+            <label>Horário de atendimento<input value={draft.content.hours ?? ''} onChange={e => setContent({ hours: e.target.value })} placeholder="Seg a sáb, 8h às 18h" maxLength={80} /></label>
+            <label>Endereço<input value={draft.content.address ?? ''} onChange={e => setContent({ address: e.target.value })} placeholder="Rua, número e bairro" maxLength={140} /></label>
+            <label>Instagram<input value={draft.content.instagram ?? ''} onChange={e => setContent({ instagram: e.target.value })} placeholder="@sualoja" maxLength={120} /></label>
+            <label>Facebook<input value={draft.content.facebook ?? ''} onChange={e => setContent({ facebook: e.target.value })} placeholder="sualoja" maxLength={120} /></label>
           </div>
-          <p className={styles.hint}>Template atual: <b>{findTemplate(draft.template).name}</b>. As mudanças aparecem na prévia na hora e vão para a loja ao salvar.</p>
+          <p className={styles.hint}>Horário, endereço e redes sociais aparecem na vitrine completa e no cardápio. Modelo atual: <b>{findTemplate(draft.template).name}</b>. As mudanças aparecem na prévia na hora e vão para a loja ao salvar.</p>
         </section>
       </div>
       <div className={styles.mirrorCol}>
@@ -269,7 +295,7 @@ function BannersTab({ data, busy, run }: TabProps) {
         <label>Ordem<input type="number" value={form.sort} onChange={e => setForm(f => ({ ...f, sort: num(e.target.value) }))} /></label>
         <label className={styles.check}><input type="checkbox" checked={form.active} onChange={e => setForm(f => ({ ...f, active: e.target.checked }))} /><span><b>Visível</b></span></label>
       </div>
-      <p className={styles.hint}>Tamanho recomendado: 1600 × 600 px. Com mais de um banner ativo, eles passam sozinhos a cada 6 segundos e substituem o título principal.</p>
+      <p className={styles.hint}>Tamanho recomendado: 1600 × 600 px. Com mais de um banner ativo, eles passam sozinhos a cada 6 segundos e substituem o título principal. Na vitrine completa, o último banner aparece no meio da página.</p>
       <div className={styles.rowEnd}>
         {form.id && <button type="button" className={styles.btnLight} onClick={() => setForm(empty)}>Cancelar</button>}
         <button type="button" className={styles.btnMain} disabled={busy} onClick={async () => { if (await run(() => digitalBannerSave(form), form.id ? 'Banner atualizado.' : 'Banner incluído.')) setForm(empty); }}>{form.id ? 'Salvar banner' : 'Incluir banner'}</button>
