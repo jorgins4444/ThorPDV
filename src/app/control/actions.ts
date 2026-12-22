@@ -32,3 +32,5 @@ export async function controlResetCustomerPassword(tenantId:string,email:string)
 export async function controlDomainsGet(){const t=await token();return rpc('platform_domains_get',{p_token:t});}
 export async function controlMainDomainSet(domain:string){const t=await token();return rpc('platform_main_domain_set',{p_token:t,p_domain:domain});}
 export async function controlTenantSubdomainSet(tenantId:string,subdomain:string){const t=await token();return rpc('platform_tenant_subdomain_set',{p_token:t,p_tenant:tenantId,p_subdomain:subdomain});}
+export async function controlTenantNichesGet(){const t=await token();return rpc('platform_tenant_niches_get',{p_token:t});}
+export async function controlTenantNicheSet(tenantId:string,niche:string,segment:string,storeTemplate:string|null){const t=await token();return rpc('platform_tenant_niche_set',{p_token:t,p_tenant:tenantId,p_niche:niche,p_segment:segment,p_store_template:storeTemplate});}

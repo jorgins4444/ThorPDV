@@ -4,7 +4,8 @@ import { moduleAllowed, OPT_IN_MODULES } from '@/lib/license-modules';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { erpLicenseGet } from './license-actions';
+import { erpLicenseGet, erpNicheGet } from './license-actions';
+import { nicheHiddenScreens } from '@/lib/niches';
 import { activePathAliases, advancedMenu, dashboardLink, groupLinks, searchableLinks, settingsGroup, type MenuGroup, type MenuLink } from './advanced-menu';
 import { ErpIcon } from './erp-icons';
 import styles from './erp-shell.module.css';
@@ -31,7 +32,7 @@ export function useErpShell() {
   return useContext(ShellContext);
 }
 
-const LICENSE_CACHE_KEY = 'thor:license:modules:v1';
+const LICENSE_CACHE_KEY = 'thor:license:modules:v2';
 const LICENSE_CACHE_TTL = 5 * 60 * 1000;
 const COLLAPSED_KEY = 'thor:sidebar:collapsed';
 /** Rotas de impressão que não devem mostrar o menu. */
@@ -73,24 +74,29 @@ function FastLink({ href, className, children, onClick, title }: { href: string;
   return <Link href={href} className={className} prefetch={false} title={title} onMouseEnter={warm} onFocus={warm} onTouchStart={warm} onClick={onClick}>{children}</Link>;
 }
 
+type LicenseView = { modules: Record<string, boolean>; niche: string; segment: string };
+
 function useLicensedModules() {
-  const [licensed, setLicensed] = useState<Record<string, boolean> | null>(null);
+  const [licensed, setLicensed] = useState<LicenseView | null>(null);
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(LICENSE_CACHE_KEY);
       if (raw) {
-        const cached = JSON.parse(raw) as { expires?: number; modules?: Record<string, boolean> };
-        if ((cached.expires ?? 0) > Date.now() && cached.modules) { setLicensed(cached.modules); return; }
+        const cached = JSON.parse(raw) as { expires?: number } & Partial<LicenseView>;
+        if ((cached.expires ?? 0) > Date.now() && cached.modules) {
+          setLicensed({ modules: cached.modules, niche: cached.niche ?? '', segment: cached.segment ?? '' });
+          return;
+        }
         sessionStorage.removeItem(LICENSE_CACHE_KEY);
       }
     } catch {}
     let alive = true;
-    void erpLicenseGet().then(result => {
+    void Promise.all([erpLicenseGet(), erpNicheGet()]).then(([result, niche]) => {
       if (!alive) return;
       const active = result.ok && (result.status === 'active' || result.status === 'trial');
-      const modules = active ? result.modules : {};
-      setLicensed(modules);
-      try { sessionStorage.setItem(LICENSE_CACHE_KEY, JSON.stringify({ expires: Date.now() + LICENSE_CACHE_TTL, modules })); } catch {}
+      const view: LicenseView = { modules: active ? result.modules : {}, niche: niche.niche, segment: niche.segment };
+      setLicensed(view);
+      try { sessionStorage.setItem(LICENSE_CACHE_KEY, JSON.stringify({ expires: Date.now() + LICENSE_CACHE_TTL, ...view })); } catch {}
     });
     return () => { alive = false; };
   }, []);
@@ -203,8 +209,11 @@ export function ErpShellFrame({ identity, children }: { identity: ErpIdentity | 
 
   const activePath = override?.pathname === pathname ? override.value : (activePathAliases[pathname] ?? pathname);
 
-  const allowed = useCallback((link: MenuLink) => link.module === 'dashboard' || (licensed === null ? !OPT_IN_MODULES.has(link.module) : moduleAllowed(licensed, link.module)), [licensed]);
-  const visibleMenu = useMemo(() => advancedMenu.map(group => filterGroup(group, allowed)).filter(group => group.sections.length > 0), [allowed]);
+  const allowed = useCallback((link: MenuLink) => link.module === 'dashboard' || (licensed === null ? !OPT_IN_MODULES.has(link.module) : moduleAllowed(licensed.modules, link.module)), [licensed]);
+  // O nicho só tira telas do menu; elas seguem na busca (Ctrl K) e pelo endereço.
+  const hiddenByNiche = useMemo(() => nicheHiddenScreens(licensed?.niche, licensed?.segment), [licensed]);
+  const inMenu = useCallback((link: MenuLink) => allowed(link) && !hiddenByNiche.has(link.href), [allowed, hiddenByNiche]);
+  const visibleMenu = useMemo(() => advancedMenu.map(group => filterGroup(group, inMenu)).filter(group => group.sections.length > 0), [inMenu]);
   const visibleSettings = useMemo(() => filterGroup(settingsGroup, allowed), [allowed]);
   const allVisible = useMemo(() => [...visibleMenu, visibleSettings].flatMap(groupLinks), [visibleMenu, visibleSettings]);
   const activeHref = useMemo(() => bestMatch([dashboardLink, ...allVisible], activePath), [allVisible, activePath]);
