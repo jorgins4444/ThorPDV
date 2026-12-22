@@ -1,0 +1,533 @@
+/*
+ * Temas do Thor Gestão (escolhidos em Configurações › Temas).
+ * O tema "Clássico" é o visual padrão e não tem regras aqui.
+ * Cada tema vale para <html data-theme="...">; este arquivo é importado por último
+ * no layout raiz para ficar acima das folhas antigas (que usam !important).
+ */
+
+/* ------------------------------------------------------------------------------------
+ * Base comum dos temas novos (Executive Studio e Painel Moderno)
+ * ---------------------------------------------------------------------------------- */
+html:is([data-theme="executive"], [data-theme="moderno"]) {
+  --theme-radius-card: 18px;
+  --theme-radius-control: 12px;
+  --theme-shadow-card: 0 10px 30px rgba(38, 30, 74, 0.07), 0 1px 2px rgba(38, 30, 74, 0.05);
+  --theme-green: #16a34a;
+  --theme-green-strong: #12853c;
+  --theme-green-soft: #e7f7ee;
+  --theme-purple: #7c3aed;
+  --theme-purple-soft: #f1eafe;
+  --theme-ink: #17152a;
+  --theme-muted: #5f5b70;
+}
+
+/* Menu lateral */
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-sidebar {
+  position: relative;
+  padding: 22px 16px 18px !important;
+  box-shadow: 4px 0 24px rgba(4, 24, 18, 0.18) !important;
+  overflow-x: hidden;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-sidebar::after {
+  content: "";
+  position: absolute;
+  left: -20%;
+  right: -20%;
+  bottom: 0;
+  height: 220px;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 70% at 30% 100%, rgba(34, 197, 94, 0.45), transparent 62%),
+    radial-gradient(90% 55% at 90% 100%, rgba(16, 185, 129, 0.3), transparent 60%);
+  z-index: 0;
+}
+
+/* O botão de recolher o menu continua posicionado como no tema padrão. */
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-sidebar > :not([class*="collapseButton"]) {
+  position: relative;
+  z-index: 1;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-logo {
+  font-size: 26px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.01em;
+  padding: 6px 10px 22px !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-logo > span {
+  color: #facc15 !important;
+  text-shadow: 0 2px 10px rgba(250, 204, 21, 0.45);
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-logo b {
+  color: #4ade80 !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-sidebar nav > a,
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-group > button {
+  min-height: 48px !important;
+  padding: 11px 14px !important;
+  border-radius: 14px !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  color: #f2fbf6 !important;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-sidebar nav > a:hover,
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-group > button:hover {
+  background: rgba(255, 255, 255, 0.09) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-sidebar nav > a.active,
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-group.active > button,
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-group > button.active {
+  background: linear-gradient(135deg, #22b562, #15924b) !important;
+  color: #ffffff !important;
+  font-weight: 800 !important;
+  box-shadow: 0 8px 20px rgba(10, 120, 60, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-sidebar .erp-menu-icon {
+  transform: scale(1.12);
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-submenu {
+  background: rgba(0, 0, 0, 0.16) !important;
+  border-radius: 14px !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-submenu a.active {
+  background: rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-branch {
+  border-radius: 16px !important;
+  padding: 14px 16px !important;
+  background: rgba(0, 0, 0, 0.24) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  backdrop-filter: blur(6px);
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-branch strong {
+  font-size: 18px !important;
+  font-weight: 900 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+/* Área de conteúdo e cabeçalho */
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-main {
+  color: var(--theme-ink) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-header {
+  background: transparent !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  padding-top: 18px !important;
+  padding-bottom: 8px !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-header h1 {
+  font-size: 32px !important;
+  font-weight: 900 !important;
+  letter-spacing: -0.02em;
+  color: var(--theme-ink) !important;
+  margin: 6px 0 4px !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-header p {
+  font-size: 15px !important;
+  color: var(--theme-muted) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-header ol {
+  display: inline-flex !important;
+  padding: 6px 14px !important;
+  border-radius: 999px;
+  background: var(--theme-green-soft);
+  font-size: 13px !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-header ol,
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-header ol a {
+  color: var(--theme-green-strong) !important;
+  font-weight: 700;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-back {
+  padding: 6px 14px !important;
+  font-size: 13px !important;
+  background: var(--theme-green-soft) !important;
+  color: var(--theme-green-strong) !important;
+  border: 0 !important;
+  font-weight: 700 !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-user-dot {
+  width: 48px !important;
+  height: 48px !important;
+  font-size: 17px !important;
+  font-weight: 800 !important;
+  box-shadow: 0 6px 16px rgba(124, 58, 237, 0.3);
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-user strong {
+  font-size: 15px !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-user .erp-ghost {
+  min-height: 46px !important;
+  padding: 0 20px !important;
+  border-radius: 999px !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  background: rgba(255, 255, 255, 0.85) !important;
+  box-shadow: var(--theme-shadow-card);
+}
+
+/* Cartões, formulários, tabelas e botões de todas as telas */
+html:is([data-theme="executive"], [data-theme="moderno"]) :is(.erp-module-card, .erp-advanced-card, .erp-card) {
+  border-radius: var(--theme-radius-card) !important;
+  border: 1px solid rgba(110, 100, 150, 0.1) !important;
+  box-shadow: var(--theme-shadow-card) !important;
+  background: #ffffff !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-advanced-head h2 {
+  font-size: 20px !important;
+  font-weight: 800 !important;
+  color: var(--theme-ink) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-main :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  border-radius: var(--theme-radius-control) !important;
+  border-color: #e3e0ec !important;
+  min-height: 42px;
+  background: #ffffff !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-main :is(input, select, textarea):focus {
+  border-color: var(--theme-green) !important;
+  box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.14) !important;
+  outline: none !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-primary {
+  border-radius: 999px !important;
+  border: 0 !important;
+  min-height: 44px;
+  padding-left: 22px !important;
+  padding-right: 22px !important;
+  font-weight: 800 !important;
+  color: #ffffff !important;
+  background: linear-gradient(135deg, #22b562, #14904a) !important;
+  box-shadow: 0 8px 18px rgba(16, 140, 70, 0.28) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-ghost {
+  border-radius: 999px !important;
+  font-weight: 700 !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-danger-btn {
+  border-radius: 999px !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-data-table thead th {
+  background: #f7f6fb !important;
+  color: #6a6680 !important;
+  font-weight: 800 !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-data-table tbody tr:hover td {
+  background: #f8fbf9 !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .erp-pill {
+  border-radius: 999px !important;
+  font-weight: 800 !important;
+}
+
+/* Dashboard (Thor BI) */
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-toolbar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: flex-end !important;
+  gap: 12px 14px !important;
+  border-radius: 20px !important;
+  padding: 14px 16px !important;
+  border: 1px solid rgba(110, 100, 150, 0.08) !important;
+  box-shadow: var(--theme-shadow-card) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-toolbar :is(label, span) {
+  font-size: 12px !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-presets button {
+  min-height: 38px !important;
+  padding: 0 16px !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  background: #f2f1f6 !important;
+  border-color: transparent !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-presets button:is(.active, [aria-pressed="true"]) {
+  background: linear-gradient(135deg, #22b562, #14904a) !important;
+  color: #ffffff !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-toolbar :is(input, select) {
+  min-height: 40px !important;
+  border-radius: 999px !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  padding: 0 14px !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-apply {
+  min-height: 46px !important;
+  padding: 0 22px !important;
+  border-radius: 999px !important;
+  border: 0 !important;
+  background: linear-gradient(135deg, #22b562, #14904a) !important;
+  color: #ffffff !important;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  box-shadow: 0 8px 18px rgba(16, 140, 70, 0.28) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-fullscreen {
+  min-height: 46px !important;
+  padding: 0 20px !important;
+  border-radius: 999px !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-customize {
+  min-height: 46px !important;
+  padding: 0 22px !important;
+  border-radius: 999px !important;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  background: linear-gradient(135deg, #8b5cf6, #6d28d9) !important;
+  box-shadow: 0 8px 18px rgba(109, 40, 217, 0.3) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-card {
+  border-radius: var(--theme-radius-card) !important;
+  border: 1px solid rgba(110, 100, 150, 0.1) !important;
+  border-top: 4px solid var(--tile, var(--theme-purple)) !important;
+  box-shadow: var(--theme-shadow-card) !important;
+  overflow: hidden;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-card header h3 {
+  font-size: 19px !important;
+  font-weight: 800 !important;
+  color: var(--theme-ink) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-card header span {
+  font-size: 11px !important;
+  letter-spacing: 0.14em !important;
+  color: var(--tile, var(--theme-purple)) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-kpi strong {
+  font-size: 38px !important;
+  font-weight: 900 !important;
+  letter-spacing: -0.02em;
+  color: var(--theme-ink) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-kpi p {
+  font-size: 14px !important;
+  color: var(--theme-muted) !important;
+}
+
+html:is([data-theme="executive"], [data-theme="moderno"]) .bi-dot {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 50% !important;
+  background: var(--tile-soft, var(--theme-purple-soft)) !important;
+  box-shadow: none !important;
+}
+
+/* ------------------------------------------------------------------------------------
+ * Executive Studio (verde-escuro, faixa de destaque, cartões brancos)
+ * ---------------------------------------------------------------------------------- */
+html[data-theme="executive"] .erp-module-sidebar {
+  background: linear-gradient(180deg, #0f6e45 0%, #0b5938 55%, #084a2e 100%) !important;
+}
+
+html[data-theme="executive"] .erp-module-main,
+html[data-theme="executive"] .erp-module-shell {
+  background: linear-gradient(180deg, #f7f5fc 0%, #eef2f7 100%) !important;
+}
+
+html[data-theme="executive"] .bi-topline {
+  position: relative;
+  overflow: hidden;
+  align-items: center !important;
+  padding: 30px 32px !important;
+  margin-bottom: 18px !important;
+  border-radius: 22px !important;
+  color: #ffffff !important;
+  background:
+    radial-gradient(60% 140% at 100% 50%, rgba(74, 222, 128, 0.35), transparent 60%),
+    radial-gradient(40% 120% at 70% 0%, rgba(255, 255, 255, 0.12), transparent 60%),
+    linear-gradient(110deg, #0a4f34 0%, #0d6a44 50%, #149a5c 100%) !important;
+  box-shadow: 0 16px 36px rgba(8, 72, 46, 0.28) !important;
+}
+
+html[data-theme="executive"] .bi-topline > div:first-child {
+  padding-left: 62px;
+  background: no-repeat left center / 44px 44px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 17l6-6 4 4 8-8'/%3E%3Cpath d='M14 7h7v7'/%3E%3C/svg%3E");
+}
+
+html[data-theme="executive"] .bi-topline span {
+  color: #86efac !important;
+  font-size: 14px !important;
+  letter-spacing: 0.06em !important;
+}
+
+html[data-theme="executive"] .bi-topline h2 {
+  color: #ffffff !important;
+  font-size: 32px !important;
+  font-weight: 900 !important;
+}
+
+html[data-theme="executive"] .bi-topline p {
+  color: rgba(255, 255, 255, 0.88) !important;
+  font-size: 15px !important;
+}
+
+html[data-theme="executive"] .bi-fresh {
+  border-radius: 999px !important;
+  padding: 14px 24px !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  border: 0 !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.15) !important;
+}
+
+/* ------------------------------------------------------------------------------------
+ * Painel Moderno (azul-noite, fundo suave, cartões tingidos pela cor de cada indicador)
+ * ---------------------------------------------------------------------------------- */
+html[data-theme="moderno"] .erp-module-sidebar {
+  background: linear-gradient(180deg, #11243c 0%, #0b1b2f 62%, #0a2328 100%) !important;
+}
+
+html[data-theme="moderno"] .erp-module-sidebar::after {
+  background:
+    radial-gradient(130% 60% at 20% 100%, rgba(34, 197, 94, 0.5), transparent 60%),
+    radial-gradient(100% 45% at 100% 100%, rgba(45, 212, 191, 0.35), transparent 60%);
+}
+
+html[data-theme="moderno"] .erp-module-branch {
+  border-color: rgba(74, 222, 128, 0.25) !important;
+}
+
+html[data-theme="moderno"] .erp-module-main,
+html[data-theme="moderno"] .erp-module-shell {
+  background:
+    radial-gradient(60% 40% at 100% 0%, rgba(124, 58, 237, 0.07), transparent 70%),
+    radial-gradient(50% 40% at 0% 100%, rgba(34, 197, 94, 0.06), transparent 70%),
+    #f4f6fb !important;
+}
+
+html[data-theme="moderno"] .erp-module-header ol {
+  background: #ede9fe;
+}
+
+html[data-theme="moderno"] .erp-module-header ol,
+html[data-theme="moderno"] .erp-module-header ol a {
+  color: #6d28d9 !important;
+}
+
+html[data-theme="moderno"] .erp-user-dot {
+  background: linear-gradient(135deg, #3b82f6, #2563eb) !important;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.3);
+}
+
+html[data-theme="moderno"] .bi-topline {
+  position: relative;
+  overflow: hidden;
+  align-items: center !important;
+  padding: 26px 30px !important;
+  margin-bottom: 18px !important;
+  border-radius: 22px !important;
+  background:
+    linear-gradient(100deg, #ffffff 0%, rgba(255, 255, 255, 0.92) 45%, rgba(255, 255, 255, 0) 70%),
+    radial-gradient(70% 160% at 100% 50%, #0e5a3c, #0b3d2c 70%) !important;
+  box-shadow: var(--theme-shadow-card) !important;
+}
+
+html[data-theme="moderno"] .bi-topline span {
+  color: var(--theme-purple) !important;
+  font-size: 13px !important;
+}
+
+html[data-theme="moderno"] .bi-topline h2 {
+  font-size: 34px !important;
+  font-weight: 900 !important;
+  color: var(--theme-ink) !important;
+}
+
+html[data-theme="moderno"] .bi-topline p {
+  font-size: 15px !important;
+  max-width: 56ch;
+  color: #3f3c50 !important;
+}
+
+html[data-theme="moderno"] .bi-fresh {
+  border-radius: 16px !important;
+  padding: 12px 20px !important;
+  background: rgba(255, 255, 255, 0.95) !important;
+  border: 0 !important;
+}
+
+html[data-theme="moderno"] .bi-card {
+  border-top-width: 1px !important;
+  border: 1px solid color-mix(in srgb, var(--tile, #7c3aed) 22%, transparent) !important;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--tile, #7c3aed) 10%, #ffffff) 0%, #ffffff 65%) !important;
+}
+
+html[data-theme="moderno"] .bi-card header h3 {
+  color: color-mix(in srgb, var(--tile, #7c3aed) 75%, #17152a) !important;
+}
+
+html[data-theme="moderno"] .bi-customize {
+  background: #ffffff !important;
+  color: var(--theme-ink) !important;
+  border: 1px solid #e3e0ec !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="moderno"] :is(.erp-module-card, .erp-advanced-card, .erp-card) {
+  background: linear-gradient(180deg, #ffffff, #fbfbfe) !important;
+}
+
+/* Menu recolhido e telas estreitas: mantém o tamanho do menu original */
+@media (max-width: 760px) {
+  html:is([data-theme="executive"], [data-theme="moderno"]) .erp-module-header h1 {
+    font-size: 24px !important;
+  }
+
+  html:is([data-theme="executive"], [data-theme="moderno"]) .bi-topline > div:first-child {
+    padding-left: 0;
+    background: none;
+  }
+}
