@@ -1,7 +1,7 @@
 /** Autoatendimento: o que o gerenciador e o aparelho têm em comum. Sem tela e sem rede. */
 
 /** Versão da tela do cliente. O totem informa a dele e o gerenciador compara com esta. */
-export const KIOSK_VERSION = '2.2.0';
+export const KIOSK_VERSION = '2.3.0';
 
 export const KIOSK_THEMES = [
   { code: 'verde', name: 'Verde Mercado', head: '#015921', button: '#078a10', soft: '#dcf5d2' },

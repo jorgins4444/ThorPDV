@@ -3,7 +3,7 @@ export const COLUMNS = 44;
 
 export type SplitPayment = { method: string; amount: number };
 export type Ticket = {
-  title: string; number: number; date: string; kiosk?: string; customer?: string; /** Já formatado. */ document?: string;
+  title: string; /** Número da venda; no banco antigo, o do pedido a pagar no caixa. */ number: number; /** Venda finalizada no totem. */ sale?: boolean; date: string; kiosk?: string; customer?: string; /** Já formatado. */ document?: string;
   items: { name: string; quantity: number; price: number; total: number }[]; total: number;
   payments: { name: string; amount: number }[]; message: string;
 };
@@ -27,17 +27,17 @@ function pair(left: string, right: string) {
   return last.length + 1 + right.length <= COLUMNS ? [...rows, last.padEnd(COLUMNS - right.length) + right] : [...rows, last, right.padStart(COLUMNS)];
 }
 
-/** O número do pedido sai grande, entre `head` e `body`. */
+/** O número sai grande, entre `head` e `body`. */
 export function buildTicket(t: Ticket): { head: string[]; body: string[] } {
   const line = '-'.repeat(COLUMNS);
   return {
-    head: [...center(t.title.toUpperCase()), line, ...center('PEDIDO')],
+    head: [...center(t.title.toUpperCase()), line, ...center(t.sale ? 'VENDA' : 'PEDIDO')],
     body: [
       line, `Data: ${t.date}`,
       ...(t.kiosk ? wrap(`Totem: ${t.kiosk}`) : []), ...(t.customer ? wrap(`Cliente: ${t.customer}`) : []), ...(t.document ? wrap(`CPF/CNPJ: ${t.document}`) : []),
       line, ...t.items.flatMap(i => [...wrap(i.name), ...pair(`  ${i.quantity} x ${cash(i.price)}`, cash(i.total))]),
       line, ...pair('TOTAL', `R$ ${cash(t.total)}`), ...t.payments.flatMap(p => pair(p.name, `R$ ${cash(p.amount)}`)),
-      line, ...center('AGUARDANDO PAGAMENTO'), ...center(t.message), ...center('Documento sem valor fiscal'),
+      line, ...(t.sale ? [] : center('AGUARDANDO PAGAMENTO')), ...center(t.message), ...center('Documento sem valor fiscal'),
     ],
   };
 }

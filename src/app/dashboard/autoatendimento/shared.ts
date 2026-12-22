@@ -3,8 +3,10 @@ import type { TotemCategory } from '@/lib/totem/self-service';
 export type Kiosk = { id: string; name: string; active: boolean; activated: boolean; last_seen_at: string | null; branch: string; waiting_code: boolean; code?: string; blocked?: boolean; online?: boolean; ip?: string | null; screen_version?: string | null; last_sale_at?: string | null };
 export type Order = { id: string; number: number; status: 'open' | 'paid' | 'cancelled'; customer_name: string | null; consumer_document: string | null; payment_method: string; payments?: { method: string; amount: number }[] | null; total: number; created_at: string; kiosk: string | null; sale_number: number | null; items: { name: string; quantity: number }[] };
 export type Settings = { title: string; welcome: string; finish_message: string; ask_name: boolean; ask_document: boolean; methods: string[]; idle_seconds: number; theme: string; show_logo: boolean; logo_id: string | null; show_categories: boolean; show_promotions: boolean; print_ticket: boolean; allow_anonymous: boolean };
-export type Data = { manager?: boolean; has_pin?: boolean; settings: Settings; available_methods: { code: string; name: string }[]; product_count: number; blocked_count: number; categories?: TotemCategory[]; kiosks: Kiosk[]; orders: Order[] };
+export type Data = { manager?: boolean; /** O totem finaliza a venda sozinho, no próprio caixa. */ direct?: boolean; has_pin?: boolean; settings: Settings; available_methods: { code: string; name: string }[]; product_count: number; blocked_count: number; categories?: TotemCategory[]; kiosks: Kiosk[]; orders: Order[] };
 export type Result = { ok?: boolean; error?: string; [k: string]: unknown };
+export type CashSession = { id: string; business_date: string; today: boolean; opened_at: string; opening: number; sales_count: number; sales_total: number; expected_cash: number; payments: { method: string; amount: number }[] | null };
+export type KioskCash = { id: string; name: string; code: string; active: boolean; branch: string; same_branch: boolean; /** Vendendo agora. */ ready: boolean; open: CashSession[]; closed: { id: string; business_date: string; closed_at: string; sales_count: number; sales_total: number }[] };
 /** Faz a gravação, mostra o aviso e atualiza a tela. Devolve null quando não deu certo. */
 export type Run = (work: () => Promise<Result>, done: string) => Promise<Result | null>;
 
@@ -12,6 +14,12 @@ const ERRORS: Record<string, string> = {
   migration_missing: 'O banco ainda não tem o Autoatendimento. Aplique a migração 20261226100000_totem_and_self_service.sql.',
   products_migration_missing: 'O banco ainda não tem a lista de produtos do totem. Aplique a migração 20261229120000_self_service_products.sql.',
   manager_migration_missing: 'O banco ainda não tem o gerenciador do totem. Aplique a migração 20261230100000_self_service_manager.sql.',
+  cash_migration_missing: 'O banco ainda não tem o caixa do totem. Aplique a migração 20261231120000_self_service_own_cash.sql.',
+  cash_already_open: 'O terminal deste totem já está com um caixa aberto. Confira em Operações de Caixa.',
+  kiosk_register_failed: 'Não foi possível criar o terminal do totem em Caixas e PDVs.',
+  kiosk_other_branch: 'Este totem é de outra filial. Entre com um usuário dela para abrir o caixa.',
+  kiosk_not_found: 'Este totem não existe mais ou está desligado.',
+  invalid_opening_amount: 'Confira o valor informado na abertura.',
   no_products_selected: 'Selecione pelo menos um produto simples ou uma variação. Produto com grade entra pelas variações.',
   module_disabled: 'O módulo Autoatendimento não está ligado para esta empresa. A ativação é feita no ThorControl.',
   invalid_session: 'Sua sessão terminou. Entre novamente.',

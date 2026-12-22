@@ -145,7 +145,7 @@ export default async function ModulePage({ params }: { params: Promise<{ slug: s
   }
   if (slug === 'pdv/caixa') {
     const initial=await erpLoad('pos_registers');
-    return <AdvancedShell title="Caixa / PDV" subtitle="Abertura, vendas vinculadas e fechamento com valor esperado e diferença por terminal." activePath="/dashboard/administrativo/pdvs"><CashWorkspace posRegisters={initial.data}/></AdvancedShell>;
+    return <AdvancedShell title="Caixa / PDV" subtitle="Abertura, vendas vinculadas e fechamento com valor esperado e diferença por terminal." activePath="/dashboard/administrativo/pdvs"><CashWorkspace posRegisters={initial.data.filter(p=>!/^TMT-\d+$/.test(String(p.code??'')))}/></AdvancedShell>;
   }
   if (slug === 'fiscal') {
     const settings=await erpFiscalSettingsGet();

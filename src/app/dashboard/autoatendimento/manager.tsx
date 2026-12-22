@@ -4,16 +4,18 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ART } from '../../autoatendimento/art';
 import { imagePath, KIOSK_THEMES, KIOSK_VERSION } from '@/lib/totem/self-service';
-import { selfServiceGet, selfServiceKioskCommand, selfServiceKioskSave, selfServiceSettingsSave } from './actions';
+import { CashConference } from '../[...slug]/cash-conference';
+import { selfServiceCash, selfServiceGet, selfServiceKioskCommand, selfServiceKioskSave, selfServiceSettingsSave } from './actions';
+import { CashPage } from './cash';
 import { CategoriesPage, CategoriesPanel } from './categories';
 import { Mark } from './marks';
 import { ProductPicker } from './product-picker';
 import { ReportsPage } from './reports';
-import { explain, shrink, type Data, type Kiosk, type Run, type Settings } from './shared';
+import { explain, shrink, type CashSession, type Data, type Kiosk, type KioskCash, type Run, type Settings } from './shared';
 import css from './manager.module.css';
 import old from './self-service.module.css';
 
-const PAGES = [['inicio', 'Início', 'home'], ['totens', 'Totens', 'kiosk'], ['produtos', 'Produtos', 'box'], ['categorias', 'Categorias', 'list'], ['pagamentos', 'Pagamentos', 'pay'], ['configuracoes', 'Configurações', 'gear'], ['relatorios', 'Relatórios', 'chart']] as const;
+const PAGES = [['inicio', 'Início', 'home'], ['totens', 'Totens', 'kiosk'], ['caixa', 'Caixa', 'till'], ['produtos', 'Produtos', 'box'], ['categorias', 'Categorias', 'list'], ['pagamentos', 'Pagamentos', 'pay'], ['configuracoes', 'Configurações', 'gear'], ['relatorios', 'Relatórios', 'chart']] as const;
 type PageCode = typeof PAGES[number][0];
 const LATEST: Partial<Settings> = { theme: 'verde', show_logo: true, logo_id: null, show_categories: true, show_promotions: true, print_ticket: false, allow_anonymous: true };
 
@@ -44,6 +46,13 @@ export function Manager() {
   const [now, setNow] = useState<Date | null>(null);
   const [code, setCode] = useState<{ name: string; code: string } | null>(null);
   const [device, setDevice] = useState<Device>(null);
+  const [tills, setTills] = useState<KioskCash[] | null>(null);
+  const [tillError, setTillError] = useState('');
+  const [closing, setClosing] = useState<{ kiosk: KioskCash; cash: CashSession } | null>(null);
+  const loadTills = useCallback(async () => {
+    const r = await selfServiceCash().catch(() => null);
+    if (r?.ok) { setTills(r.kiosks as KioskCash[]); setTillError(''); } else setTillError(explain(r?.error));
+  }, []);
   const checkDevice = useCallback(async () => {
     const r = await fetch('/api/autoatendimento/ativar', { cache: 'no-store' }).then(x => x.json()).catch(() => null);
     setDevice(r?.ok ? { saved: r.gravado === true, name: String(r.nome ?? '') } : null);
@@ -55,9 +64,10 @@ export function Manager() {
     if (!r?.ok) { if (fresh) setError(explain(r?.error)); return; }
     const next = r as unknown as Data;
     setData(next);
+    if (next.direct) void loadTills();
     // Atualização automática não apaga o que está sendo digitado.
     if (fresh) setForm({ ...LATEST, ...next.settings });
-  }, []);
+  }, [loadTills]);
   useEffect(() => {
     const start = window.setTimeout(() => { setNow(new Date()); void load(true); void checkDevice(); }, 0);
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 15_000);
@@ -104,8 +114,9 @@ export function Manager() {
   const kioskPanel = ready && <KioskPanel kiosk={kiosk} kiosks={data.kiosks} busy={busy} run={run} now={now} onPick={setPicked} onCopy={copy} onCode={kioskCode} />;
   const access = <AccessPanel kiosk={kiosk} device={device} busy={busy} onCopy={copy} onSave={saveHere} />;
   const old_ = Boolean(data && !data.manager);
+  const shut = data?.direct ? (tills ?? []).filter(k => k.active && !k.ready) : [];
 
-  return <div className={css.shell} data-own-style="content" data-thor-feedback-ui="true">
+  return <><div className={css.shell} data-own-style="content" data-thor-feedback-ui="true">
     <div className={css.body}>
       <div className={css.menu}>
         <nav aria-label="Seções do autoatendimento">{PAGES.map(([id, label, mark]) => <button key={id} type="button" className={page === id ? css.now : ''} aria-current={page === id ? 'page' : undefined} onClick={() => go(id)}><Mark name={mark} size={20} />{label}</button>)}</nav>
@@ -114,6 +125,7 @@ export function Manager() {
       </div>
 
       {old_ && <p className={css.warn} role="alert">Para usar as categorias, os temas, o bloqueio e os relatórios, aplique no banco a migração <b>20261230100000_self_service_manager.sql</b>.</p>}
+      {shut.length > 0 && page !== 'caixa' && <p className={css.warn} role="alert">Caixa fechado em <b>{shut.map(k => k.name).join(', ')}</b>: {shut.length === 1 ? 'este totem não vende' : 'estes totens não vendem'} até você abrir.<button type="button" className={css.blue} onClick={() => go('caixa')}>Abrir caixa</button></p>}
       {error && <p className={css.bad} role="alert">{error}</p>}
       {note && <p className={css.good} role="status">{note}</p>}
       {code && <div className={css.code} role="status"><span>Código de ativação de <b>{code.name}</b></span><strong>{code.code.slice(0, 4)}-{code.code.slice(4)}</strong><span>No aparelho, abra <b>{window.location.host}/autoatendimento</b> e digite este código, ou abra nele o link de ativação. Vale 30 minutos e para um aparelho só.</span><div className={css.ends}><button type="button" className={css.blue} disabled={busy} onClick={() => void saveHere({ name: code.name, activationCode: code.code })}><Mark name="save" size={18} />Gravar neste aparelho</button><button type="button" className={css.plain} onClick={() => copy(`${kioskAddress()}#codigo=${code.code}`, 'Link de ativação copiado. Abra no aparelho do totem.')}><Mark name="copy" size={18} />Copiar link de ativação</button><button type="button" className={css.plain} onClick={() => setCode(null)}>Fechar</button></div></div>}
@@ -135,16 +147,19 @@ export function Manager() {
           </div>
         </>}
         {page === 'totens' && <>{access}{kioskPanel}<KiosksPanel kiosks={data.kiosks} busy={busy} run={run} onCode={kioskCode} onPick={setPicked} /></>}
+        {page === 'caixa' && <CashPage rows={tills} error={data.direct ? tillError : explain('cash_migration_missing')} busy={busy} run={run} onChanged={loadTills} onClose={(kiosk, cash) => setClosing({ kiosk, cash })} />}
         {page === 'produtos' && <Panel mark="box" title="Produtos no totem">
           <p className={css.lead}><b>{data.product_count}</b> {data.product_count === 1 ? 'produto liberado' : 'produtos liberados'}. É a mesma marcação do cadastro de produtos.{data.blocked_count > 0 && ` ${data.blocked_count} marcado(s) não aparece(m) por precisar do operador: pesável, fracionado, com controle de idade ou grade.`}</p>
           <div className={old.page}><ProductPicker explain={explain} onChanged={reload} /></div></Panel>}
         {page === 'categorias' && <CategoriesPage key={category} start={category} data={data} run={run} busy={busy} onChanged={reload} />}
         {page === 'pagamentos' && <PayPanel {...parts} full />}
         {page === 'configuracoes' && <div className={css.split}><TextsPanel {...parts} /><div className={css.pile}><LookPanel {...parts} /><SafePanel {...parts} /></div></div>}
-        {page === 'relatorios' && <ReportsPage orders={data.orders} run={run} busy={busy} />}
+        {page === 'relatorios' && <ReportsPage orders={data.orders} direct={data.direct === true} run={run} busy={busy} />}
       </>}
     </div>
-  </div>;
+  </div>
+  {closing && <CashConference cashId={closing.cash.id} cash={{ pos: closing.kiosk.name, branch: closing.kiosk.branch, opened_at: closing.cash.opened_at, expected_cash: closing.cash.expected_cash }} onClose={() => setClosing(null)}
+    onClosed={message => { setClosing(null); setError(''); setNote(message); void load(); }} />}</>;
 }
 
 type Device = { saved: boolean; name: string } | null;
@@ -190,7 +205,7 @@ function KioskPanel({ kiosk: k, kiosks, busy, run, now, onPick, onCopy, onCode }
           <button type="button" className={css.blue} disabled={busy} title="Recarrega na hora e apaga o pedido em andamento" onClick={() => { if (window.confirm(`Reiniciar ${k.name}? Se alguém estiver comprando, o pedido em andamento será apagado.`)) send('restart', 'O totem reinicia em até um minuto.'); }}><Mark name="power" size={20} />Reiniciar</button>
           <button type="button" className={css.blue} disabled={busy} title="Recarrega assim que ninguém estiver usando" onClick={() => send('refresh', 'O totem atualiza em até um minuto, quando ninguém estiver usando.')}><Mark name="sync" size={20} />Atualizar</button>
           {k.blocked ? <button type="button" className={css.green} disabled={busy} onClick={() => send('unblock', 'Totem liberado. Ele volta em até um minuto.')}><Mark name="lock" size={19} />Desbloquear</button>
-            : <button type="button" className={css.red} disabled={busy} onClick={() => { if (window.confirm(`Bloquear ${k.name}? Ele deixa de aceitar pedidos até você desbloquear.`)) send('block', 'Totem bloqueado. Novos pedidos já são recusados; a tela muda em até um minuto.'); }}><Mark name="lock" size={19} />Bloquear</button>}</>
+            : <button type="button" className={css.red} disabled={busy} onClick={() => { if (window.confirm(`Bloquear ${k.name}? Ele deixa de vender até você desbloquear.`)) send('block', 'Totem bloqueado. Novas vendas já são recusadas; a tela muda em até um minuto.'); }}><Mark name="lock" size={19} />Bloquear</button>}</>
           : <button type="button" className={css.blue} disabled={busy} onClick={() => void onCode({ action: 'code', id: k.id }, k.name)}><Mark name="tag" size={18} />Gerar código de ativação</button>}</div>
       </div>}
   </div></Panel>;
@@ -251,7 +266,7 @@ function PayPanel({ data, form, set, save, busy, full = false }: Parts & { full?
       <Tick round checked={form.ask_document} onChange={v => set('ask_document', v)}>Oferecer CPF na nota</Tick>
       {data.manager && <Tick round checked={form.print_ticket} onChange={v => set('print_ticket', v)}>Imprimir comprovante (44 colunas)</Tick>}
       <button type="button" className={css.blue} disabled={busy} onClick={() => void save(['methods', 'ask_name', 'ask_document', 'print_ticket'], `Pagamentos salvos. ${SOON}`)}><Mark name="save" size={21} />Salvar Configurações</button></div>
-    {full && <p className={css.lead}>O cliente escolhe uma forma, ou divide o valor em até três, e paga no caixa com o número do pedido. Desconto, venda a prazo e crédito da loja não existem no autoatendimento. O comprovante de 44 colunas sai na impressora padrão do aparelho, em papel de 80 mm. Para sair sem a janela de impressão, abra o Chrome do totem com --kiosk-printing.</p>}
+    {full && <p className={css.lead}>{data.direct ? <>O cliente escolhe uma forma, ou divide o valor em até três, e a venda entra na hora no caixa do totem. <b>O totem ainda não confere o pagamento:</b> a venda é gravada como paga com a forma que o cliente escolheu. Deixe a maquininha ou o QR do Pix ao lado e compare os valores ao fechar o caixa. Só deixe Dinheiro ativo se houver quem receba.</> : 'O cliente escolhe uma forma, ou divide o valor em até três, e paga no caixa com o número do pedido.'} Desconto, venda a prazo e crédito da loja não existem no autoatendimento. O comprovante de 44 colunas sai na impressora padrão do aparelho, em papel de 80 mm. Para sair sem a janela de impressão, abra o Chrome do totem com --kiosk-printing.</p>}
   </div></Panel>;
 }
 
@@ -272,7 +287,7 @@ function TextsPanel({ form, set, save, busy }: Parts) {
   return <Panel mark="gear" title="Textos e tempo da tela"><form className={css.texts} onSubmit={e => { e.preventDefault(); void save(['title', 'welcome', 'finish_message', 'idle_seconds'], `Textos salvos. ${SOON}`); }}>
     <label className={css.which}>Nome da loja<input className={css.entry} value={form.title} maxLength={60} onChange={e => set('title', e.target.value)} /></label>
     <label className={css.which}>Frase abaixo do nome<input className={css.entry} value={form.welcome} maxLength={120} onChange={e => set('welcome', e.target.value)} /></label>
-    <label className={css.which}>Aviso no fim do pedido<input className={css.entry} value={form.finish_message} maxLength={160} onChange={e => set('finish_message', e.target.value)} /></label>
+    <label className={css.which}>Aviso no fim da compra<input className={css.entry} value={form.finish_message} maxLength={160} onChange={e => set('finish_message', e.target.value)} /></label>
     <label className={css.which}>Apagar pedido sem uso após (segundos)<input className={css.entry} type="number" min={30} max={600} value={form.idle_seconds} onChange={e => set('idle_seconds', Number(e.target.value))} /></label>
     <button className={css.blue} disabled={busy}><Mark name="save" size={21} />Salvar textos</button></form></Panel>;
 }

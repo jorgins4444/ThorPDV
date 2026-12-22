@@ -93,6 +93,13 @@
 .shell:is(#mg, .shell) .signs { display: flex !important; flex-wrap: wrap !important; gap: 6px !important; } .shell:is(#mg, .shell) .signs button { width: 44px !important; height: 44px !important; padding: 0 !important; border: 1.5px solid #dbe5f5 !important; border-radius: 9px !important; background: #fff !important; font-size: 23px !important; line-height: 1 !important; } .shell:is(#mg, .shell) .signs .color { background: var(--tone) !important; } .shell:is(#mg, .shell) .signs [aria-pressed="true"] { border: 3px solid var(--ui-accent) !important; }
 .shell:is(#mg, .shell) .sums { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) !important; gap: 10px !important; } .shell:is(#mg, .shell) .sums p { padding: 14px 16px !important; border: 1.5px solid var(--ui-line) !important; border-radius: 10px !important; background: #fff !important; } .shell:is(#mg, .shell) .sums span { display: block !important; font-size: 15px !important; color: var(--ui-muted) !important; } .shell:is(#mg, .shell) .sums b { font-size: 25px !important; } .shell:is(#mg, .shell) .halves { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)) !important; gap: 10px 30px !important; }
 
+/* Caixa do totem */
+.shell:is(#mg, .shell) .lead a { color: var(--ui-accent) !important; font-weight: 600 !important; text-decoration: underline !important; }
+.shell:is(#mg, .shell) .warn > button { margin-left: 12px !important; }
+.shell:is(#mg, .shell) .till { display: grid !important; gap: 12px !important; padding: 14px 16px !important; border: 1.5px solid var(--ui-line) !important; border-radius: 10px !important; background: #fff !important; }
+.shell:is(#mg, .shell) .till header { display: flex !important; flex-wrap: wrap !important; align-items: baseline !important; gap: 4px 14px !important; padding: 0 !important; border: 0 !important; background: none !important; }
+.shell:is(#mg, .shell) .till header small { color: var(--ui-muted) !important; font-size: 14px !important; }
+
 /* Link do totem */
 .shell:is(#mg, .shell) .access { display: flex !important; flex-wrap: wrap !important; align-items: center !important; gap: 12px 16px !important; padding: 12px 16px !important; border: 2px solid var(--ui-line) !important; border-radius: 12px !important; background: #fff !important; }
 .shell:is(#mg, .shell) .access > i { flex: none !important; display: grid !important; place-items: center !important; width: 48px !important; height: 48px !important; border-radius: 10px !important; background: var(--ui-tint) !important; color: var(--ui-accent) !important; }
