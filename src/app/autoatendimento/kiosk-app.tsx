@@ -2,20 +2,26 @@
 /* eslint-disable @next/next/no-img-element -- fotos vêm do cadastro e ficam guardadas pelo service worker */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PaymentGlyph, SaleIcon } from '../dashboard/[...slug]/sale-icons';
+import { SaleIcon } from '../dashboard/[...slug]/sale-icons';
 import { DocumentPad, photoOf } from '../totem/number-pad';
 import { api, kvDelete, kvGet, kvSet, newId, registerTotemWorker } from '@/lib/totem/store';
 import { fmtDocument } from '@/lib/br-document';
-import { filterProducts, money, num, round2, SELF_SERVICE_METHODS, type TotemProduct } from '@/lib/totem/rules';
+import { filterProducts, findByCode, money, plain, num, round2, SELF_SERVICE_METHODS, type TotemProduct } from '@/lib/totem/rules';
 import styles from '../totem/totem.module.css';
+import { CardMark, CartMark, EmptyCart, Leaf, Logo, PixMark, ScannerArt, StoreBackdrop } from './kiosk-art';
 import own from './kiosk.module.css';
 
 type Settings = { title: string; welcome: string; finish_message: string; ask_name: boolean; ask_document: boolean; idle_seconds: number };
 type Store = { products: TotemProduct[]; methods: { code: string; name: string }[]; settings: Settings; kiosk: string };
-type Step = 'welcome' | 'shop' | 'review' | 'pay' | 'done';
+type View = 'main' | 'products' | 'confirm' | 'leave' | 'done';
+type Hit = { product?: TotemProduct; text: string; at: number };
 type State = 'loading' | 'activate' | 'closed' | 'offline' | 'ready';
 const SAVED = 'kiosk';
 const REFRESH = 60_000;
+const HIT_MS = 4000;
+const TAGLINE = 'Tecnologia a serviço de você!';
+/** Leitor de código de barras digita como teclado, muito mais rápido que uma pessoa. */
+const SCAN_GAP_MS = 120;
 const DEFAULTS: Settings = { title: '', welcome: 'Toque para começar seu pedido', finish_message: 'Leve este número ao caixa para pagar e retirar.', ask_name: true, ask_document: true, idle_seconds: 90 };
 const ORDER_ERRORS: Record<string, string> = {
   offline: 'Estamos sem conexão. Seu pedido continua aqui: tente de novo em instantes ou vá ao caixa.',
@@ -28,7 +34,9 @@ const ORDER_ERRORS: Record<string, string> = {
 export function KioskApp() {
   const [state, setState] = useState<State>('loading');
   const [store, setStore] = useState<Store | null>(null);
-  const [step, setStep] = useState<Step>('welcome');
+  const [view, setView] = useState<View>('main');
+  const [hit, setHit] = useState<Hit | null>(null);
+  const [cardOpen, setCardOpen] = useState(false);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [category, setCategory] = useState('');
   const [search, setSearch] = useState('');
@@ -42,6 +50,8 @@ export function KioskApp() {
   const [warn, setWarn] = useState(false);
   const requestId = useRef('');
   const has = useRef(false);
+  const typed = useRef({ text: '', at: 0 });
+  const onScan = useRef<(code: string) => void>(() => {});
 
   const load = useCallback(async () => {
     const products: TotemProduct[] = []; let after = ''; let head: Record<string, unknown> | null = null;
@@ -81,23 +91,8 @@ export function KioskApp() {
   }, [load]);
 
   const reset = useCallback(() => {
-    setStep('welcome'); setCart({}); setCategory(''); setSearch(''); setName(''); setDocumentDigits(''); setAskDoc(false); setMethod(''); setError(''); setDone(null); setWarn(false); requestId.current = '';
+    setView('main'); setHit(null); setCardOpen(false); setCart({}); setCategory(''); setSearch(''); setName(''); setDocumentDigits(''); setAskDoc(false); setMethod(''); setError(''); setDone(null); setWarn(false); requestId.current = '';
   }, []);
-
-  // Sem toque por um tempo, apaga o pedido e os dados do cliente: o próximo não vê nada do anterior.
-  const idleFor = (store?.settings.idle_seconds ?? 90) * 1000;
-  useEffect(() => {
-    if (step === 'welcome' || sending) return;
-    let last = Date.now();
-    const limit = step === 'done' ? 20_000 : idleFor;
-    const touch = () => { last = Date.now(); setWarn(false); };
-    const timer = window.setInterval(() => {
-      const quiet = Date.now() - last;
-      if (quiet > limit) reset(); else if (step !== 'done' && quiet > limit - 15_000) setWarn(true);
-    }, 1000);
-    window.addEventListener('pointerdown', touch); window.addEventListener('keydown', touch);
-    return () => { window.clearInterval(timer); window.removeEventListener('pointerdown', touch); window.removeEventListener('keydown', touch); };
-  }, [step, sending, idleFor, reset]);
 
   const products = useMemo(() => store?.products ?? [], [store]);
   const categories = useMemo(() => [...new Set(products.map(p => p.category ?? 'Outros'))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [products]);
@@ -105,6 +100,65 @@ export function KioskApp() {
   const lines = products.filter(p => cart[p.id] > 0).map(p => ({ p, quantity: cart[p.id] }));
   const total = round2(lines.reduce((s, l) => s + round2(l.quantity * l.p.price), 0));
   const count = lines.reduce((s, l) => s + l.quantity, 0);
+
+  // Sem toque por um tempo, apaga o pedido e os dados do cliente: o próximo não vê nada do anterior.
+  const inUse = view !== 'main' || count > 0 || Boolean(method) || cardOpen;
+  const idleFor = (store?.settings.idle_seconds ?? 90) * 1000;
+  useEffect(() => {
+    if (sending || !inUse) return;
+    let last = Date.now();
+    const limit = view === 'done' ? 20_000 : idleFor;
+    const touch = () => { last = Date.now(); setWarn(false); };
+    const timer = window.setInterval(() => {
+      const quiet = Date.now() - last;
+      if (quiet > limit) reset(); else if (view !== 'done' && quiet > limit - 15_000) setWarn(true);
+    }, 1000);
+    window.addEventListener('pointerdown', touch); window.addEventListener('keydown', touch);
+    return () => { window.clearInterval(timer); window.removeEventListener('pointerdown', touch); window.removeEventListener('keydown', touch); };
+  }, [view, inUse, sending, idleFor, reset]);
+
+  function scanned(code: string) {
+    const p = findByCode(products, code);
+    if (!p) { setHit({ text: 'Produto não encontrado. Procure em Categorias ou chame um atendente.', at: Date.now() }); return; }
+    const left = Math.floor(p.stock); const has = cart[p.id] ?? 0;
+    if (has >= Math.min(left, 99)) { setHit({ product: p, text: left < 1 ? 'Produto sem estoque no momento' : `Só temos ${left} no estoque`, at: Date.now() }); return; }
+    change(p, 1);
+    setHit({ product: p, text: 'Adicionado ao carrinho', at: Date.now() });
+    if (view === 'products') setView('main');
+  }
+  useEffect(() => { onScan.current = scanned; });
+
+  const listening = state === 'ready' && !sending && !askDoc && !warn && (view === 'main' || view === 'products');
+  useEffect(() => {
+    if (!listening) return;
+    typed.current = { text: '', at: 0 };
+    const key = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.ctrlKey || e.altKey || e.metaKey) return;
+      const now = Date.now(); const last = typed.current;
+      const text = now - last.at > SCAN_GAP_MS ? '' : last.text;
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        typed.current = { text: '', at: 0 };
+        if (text.length < 3) return;
+        // Sem isto, o Enter do leitor também apertaria o botão em foco.
+        e.preventDefault(); e.stopPropagation();
+        onScan.current(text);
+      } else if (e.key.length === 1) typed.current = { text: (text + e.key).slice(0, 64), at: now };
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [listening]);
+
+  useEffect(() => {
+    if (!hit) return;
+    const timer = window.setTimeout(() => setHit(null), HIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [hit]);
+
+  function finish() {
+    if (!lines.length) { setError('Escaneie um produto para continuar.'); return; }
+    if (!method) { setError(cardOpen ? 'Escolha crédito ou débito.' : 'Escolha a forma de pagamento.'); return; }
+    setError(''); setView('confirm');
+  }
 
   function change(p: TotemProduct, by: number) {
     // Mudou o pedido: um reenvio não pode devolver o número do pedido anterior.
@@ -118,14 +172,14 @@ export function KioskApp() {
     requestId.current ||= newId();
     const r = await api('/api/autoatendimento/pedido', { id: requestId.current, items: lines.map(l => ({ product_id: l.p.id, quantity: l.quantity })), payment_method: method, customer_name: name.trim(), consumer_document: documentDigits });
     setSending(false);
-    if (r.ok) { setDone({ number: num(r.number), total: num(r.total) }); setStep('done'); void load(); return; }
+    if (r.ok) { setDone({ number: num(r.number), total: num(r.total) }); setView('done'); void load(); return; }
     if (r.error === 'kiosk_not_found' || r.error === 'module_disabled') { reset(); void load(); return; }
     if (!r.retry) requestId.current = '';
     if (r.error === 'insufficient_stock' || r.error === 'product_unavailable') {
       const id = String(r.product_id ?? ''); const left = Math.floor(num(r.available));
       setCart(c => ({ ...c, [id]: left }));
       setError(left > 0 ? `${String(r.name ?? 'Um produto')}: só restam ${left}. Ajustamos a quantidade.` : `${String(r.name ?? 'Um produto')} acabou e saiu do pedido.`);
-      setStep('review'); void load(); return;
+      setView('main'); void load(); return;
     }
     setError(ORDER_ERRORS[String(r.error)] ?? 'Não foi possível enviar o pedido. Tente de novo ou vá ao caixa.');
   }
@@ -139,58 +193,99 @@ export function KioskApp() {
   </div></main>;
 
   const { settings, methods } = store;
-  if (step === 'welcome') return <main className={root} data-thor-feedback-ui="true"><button type="button" className={own.hello} onClick={() => setStep('shop')}>
-    <h1>{settings.title || 'Bem-vindo'}</h1><span>{settings.welcome || DEFAULTS.welcome}</span><b>Começar</b><small>Você paga no caixa com o número do pedido.</small>
-  </button></main>;
-
-  if (step === 'done' && done) return <main className={root} data-thor-feedback-ui="true"><div className={styles.center} role="status">
+  if (view === 'done' && done) return <main className={root} data-thor-feedback-ui="true"><div className={styles.center} role="status">
     <p className={own.lead}>Seu pedido é o número</p><strong className={own.ticket}>{done.number}</strong>
     <p className={styles.bigSum}>{money(done.total)}</p>
     <h1>{settings.finish_message || DEFAULTS.finish_message}</h1>
     <button type="button" className={styles.go} onClick={reset}>Concluir</button>
   </div></main>;
 
+  const accepts = (code: string) => methods.some(m => m.code === code);
+  const cards = methods.filter(m => m.code === 'credit_card' || m.code === 'debit_card');
+  const horti = categories.find(c => /hort|frut|verdur|legum|feira/.test(plain(c)));
+  const tagline = settings.welcome && settings.welcome !== DEFAULTS.welcome ? settings.welcome : TAGLINE;
+  const pick = (code: string) => { setMethod(code); setCardOpen(false); setError(''); };
+  const pickCard = () => { setError(''); if (cards.length === 1) setMethod(cards[0].code); else { setCardOpen(true); setMethod(''); } };
+  const showKinds = cards.length > 1 && cardOpen;
+  const cardLabel = cards.length > 1 && !cardOpen && method === 'credit_card' ? 'Crédito' : cards.length > 1 && !cardOpen && method === 'debit_card' ? 'Débito' : 'Cartão';
+  const openProducts = (group: string) => { setCategory(group); setSearch(''); setError(''); setView('products'); };
+  const stepper = (p: TotemProduct, q: number) => <div className={own.steps}><button type="button" onClick={() => change(p, -1)} aria-label={`Tirar um ${p.name}`}>−</button><b>{q}</b><button type="button" disabled={q >= Math.min(Math.floor(p.stock), 99)} onClick={() => change(p, 1)} aria-label={`Mais um ${p.name}`}>+</button></div>;
+
   return <main className={root} data-thor-feedback-ui="true">
-    <header className={styles.bar}>
-      <div className={styles.brand}><span><strong>{settings.title || 'Autoatendimento'}</strong><small>{step === 'shop' ? 'Escolha os produtos' : step === 'review' ? 'Confira o pedido' : 'Como vai pagar no caixa'}</small></span></div>
-      <button type="button" className={styles.barBtn} onClick={reset} disabled={sending}>Cancelar pedido</button>
+    <header className={own.top}>
+      <div className={own.ident}><Logo /><div><h1>{settings.title || store.kiosk || 'Autoatendimento'}</h1><p>{tagline}</p></div></div>
+      <button type="button" className={own.home} disabled={sending} onClick={() => inUse ? setView('leave') : reset()}><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 1 12h3v9h6v-6h4v6h6v-9h3L19 8.4V4h-3v1.6Z" /></svg>Início</button>
     </header>
 
-    {step === 'shop' && <div className={own.page}><section className={styles.shop} aria-label="Produtos">
-      <label className={styles.find}><SaleIcon.search size={24} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Procurar produto" aria-label="Procurar produto" autoComplete="off" />{search && <button type="button" onClick={() => setSearch('')} aria-label="Limpar pesquisa">×</button>}</label>
-      {categories.length > 1 && <nav className={styles.cats} aria-label="Grupos">{['', ...categories].map(c => <button key={c} type="button" className={category === c ? styles.on : ''} aria-pressed={category === c} onClick={() => setCategory(c)}>{c || 'Todos'}</button>)}</nav>}
-      <div className={styles.tiles}>{found.map(p => { const q = cart[p.id] ?? 0; const src = photoOf(p, true); return <div key={p.id} className={`${own.slot} ${q ? own.chosen : ''}`}>
-        <button type="button" className={styles.tile} disabled={p.stock < 1 || q >= Math.floor(p.stock)} onClick={() => change(p, 1)} aria-label={`Adicionar ${p.name}, ${money(p.price)}`}>
-          <span className={styles.photo}>{src ? <img src={src} alt="" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; }} /> : null}<SaleIcon.box size={34} /></span>
-          <b>{p.name}</b><strong>{money(p.price)}</strong>{p.stock < 1 && <em>Esgotado</em>}
-        </button>
-        {q > 0 && <div className={own.steps}><button type="button" onClick={() => change(p, -1)} aria-label={`Tirar um ${p.name}`}>−</button><b>{q}</b><button type="button" disabled={q >= Math.floor(p.stock)} onClick={() => change(p, 1)} aria-label={`Mais um ${p.name}`}>+</button></div>}
-      </div>; })}</div>
-      {!found.length && <p className={styles.none}>{products.length ? 'Nenhum produto encontrado.' : 'Nenhum produto disponível no momento.'}</p>}
-    </section></div>}
+    <div className={own.stage}>
+      <section className={own.leftSide} aria-label="Leitor de produtos">
+        <div className={own.scan}>
+          <div className={own.back1}><StoreBackdrop /></div>
+          <span className={own.disc}><svg viewBox="0 0 80 52" fill="currentColor" aria-hidden="true"><path d="M0 0h9v52H0zM16 0h7v52h-7zM30 0h7v52h-7zM44 0h9v52h-9zM60 0h5v52h-5zM72 0h8v52h-8z" /></svg></span>
+          <h2>Aponte o código de barras do produto</h2>
+          <p className={own.sub}>O produto será identificado automaticamente</p>
+          <div role="status" style={{ display: 'contents' }}>{hit && <div key={hit.at} className={`${own.hit} ${hit.text === 'Adicionado ao carrinho' ? '' : own.miss}`}>
+            {hit.product && <span>{photoOf(hit.product, true) ? <img src={photoOf(hit.product, true)} alt="" onError={e => { e.currentTarget.style.display = 'none'; }} /> : null}<SaleIcon.box size={40} /></span>}
+            <div><small>{hit.text}</small>{hit.product && <><b>{hit.product.name}</b><strong>{money(hit.product.price)}</strong></>}</div>
+          </div>}</div>
+          {!hit && <div className={own.art}><ScannerArt /></div>}
+        </div>
+        <div className={own.horti}>
+          <Leaf />
+          <div><h3>{horti ? 'Hortifrute' : 'Produtos'}</h3><p>Selecione a categoria para ver os produtos</p></div>
+          <button type="button" className={own.catsBtn} onClick={() => openProducts(horti ?? '')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" aria-hidden="true"><path d="M8 4h16M8 12h16M8 20h16M0 4h4M0 12h4M0 20h4" /></svg>Categorias<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 3 8 9-8 9" /></svg></button>
+        </div>
+      </section>
 
-    {step === 'review' && <div className={own.page}><section className={own.sheetPage}>
-      {error && <p className={styles.bad} role="alert">{error}</p>}
-      <ul className={styles.list}>{lines.map(l => <li key={l.p.id}><div><b>{l.p.name}</b><span>{money(l.p.price)}</span></div><div className={own.steps}><button type="button" onClick={() => change(l.p, -1)} aria-label={`Tirar um ${l.p.name}`}>−</button><b>{l.quantity}</b><button type="button" disabled={l.quantity >= Math.floor(l.p.stock)} onClick={() => change(l.p, 1)} aria-label={`Mais um ${l.p.name}`}>+</button></div><strong>{money(round2(l.quantity * l.p.price))}</strong></li>)}</ul>
-      {!lines.length && <p className={styles.none}>Seu pedido está vazio.</p>}
-    </section></div>}
+      <div className={own.rightSide}>
+        <section className={`${own.box} ${own.cartBox}`} aria-label="Seu Carrinho">
+          <header className={own.boxTop}><CartMark /><h2>Seu Carrinho</h2></header>
+          {lines.length ? <ul className={own.rows}>{lines.map(l => <li key={l.p.id}><div><b>{l.p.name}</b><span>{money(l.p.price)}</span></div>{stepper(l.p, l.quantity)}<strong>{money(round2(l.quantity * l.p.price))}</strong></li>)}</ul>
+            : <div className={own.void}><p>Nenhum produto adicionado ainda.<br />Escaneie um produto para continuar.</p><EmptyCart /></div>}
+          <div className={own.sumRow}><span>Total:</span><b>{money(total)}</b></div>
+        </section>
+        <section className={`${own.box} ${own.payBox}`} aria-label="Forma de pagamento">
+          <header className={own.boxTop}><h2>Escolha a forma de pagamento</h2></header>
+          {methods.length > 0 && <div className={`${own.wayRow} ${accepts('cash') && accepts('pix') && cards.length ? own.three : ''}`}>
+            {accepts('pix') && <button type="button" className={`${own.pix} ${method === 'pix' ? own.on : ''}`} aria-pressed={method === 'pix'} onClick={() => pick('pix')}><PixMark /></button>}
+            {cards.length > 0 && <button type="button" className={`${own.plastic} ${showKinds || cards.some(c => c.code === method) ? own.on : ''}`} aria-pressed={cards.some(c => c.code === method)} onClick={pickCard}><CardMark />{cardLabel}</button>}
+            {showKinds && cards.map(c => <button key={c.code} type="button" className={`${own.kind} ${method === c.code ? own.on : ''}`} aria-pressed={method === c.code} onClick={() => pick(c.code)}>{c.code === 'credit_card' ? 'Crédito' : 'Débito'}</button>)}
+            {accepts('cash') && <button type="button" className={`${own.cash} ${method === 'cash' ? own.on : ''}`} aria-pressed={method === 'cash'} onClick={() => pick('cash')}>Dinheiro</button>}
+          </div>}
+          {!methods.length && <p className={own.tell}>Nenhuma forma de pagamento disponível. Por favor, vá ao caixa.</p>}
+          {error && view === 'main' && <p className={own.tell} role="alert">{error}</p>}
+          <button type="button" className={own.end} disabled={!methods.length} onClick={finish}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#fff" /><path d="m6.5 12.5 3.8 3.8 7.4-8" fill="none" stroke="#06780d" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>Finalizar Pagamento</button>
+        </section>
+      </div>
+    </div>
 
-    {step === 'pay' && <div className={own.page}><section className={own.sheetPage}>
+    {view === 'products' && <section className={own.sheet} role="dialog" aria-modal="true" aria-label="Produtos">
+      <header><h2>{category || 'Todos os produtos'}</h2><button type="button" onClick={() => setView('main')}>Voltar</button></header>
+      <div className={own.page}><section className={styles.shop} aria-label="Lista de produtos">
+        <label className={styles.find}><SaleIcon.search size={24} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Procurar produto" aria-label="Procurar produto" autoComplete="off" />{search && <button type="button" onClick={() => setSearch('')} aria-label="Limpar pesquisa">×</button>}</label>
+        {categories.length > 1 && <nav className={styles.cats} aria-label="Categorias">{['', ...categories].map(c => <button key={c} type="button" className={category === c ? styles.on : ''} aria-pressed={category === c} onClick={() => setCategory(c)}>{c || 'Todos'}</button>)}</nav>}
+        <div className={styles.tiles}>{found.map(p => { const q = cart[p.id] ?? 0; const src = photoOf(p, true); return <div key={p.id} className={`${own.slot} ${q ? own.chosen : ''}`}>
+          <button type="button" className={styles.tile} disabled={p.stock < 1 || q >= Math.min(Math.floor(p.stock), 99)} onClick={() => change(p, 1)} aria-label={`Adicionar ${p.name}, ${money(p.price)}`}>
+            <span className={styles.photo}>{src ? <img src={src} alt="" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; }} /> : null}<SaleIcon.box size={34} /></span>
+            <b>{p.name}</b><strong>{money(p.price)}</strong>{p.stock < 1 && <em>Esgotado</em>}
+          </button>
+          {q > 0 && stepper(p, q)}
+        </div>; })}</div>
+        {!found.length && <p className={styles.none}>{products.length ? 'Nenhum produto encontrado.' : 'Nenhum produto disponível no momento.'}</p>}
+      </section></div>
+      <footer className={own.foot}><p><span>{count} {count === 1 ? 'item' : 'itens'}</span><b>{money(total)}</b></p><button type="button" className={styles.go} onClick={() => setView('main')}>Ver carrinho</button></footer>
+    </section>}
+
+    {view === 'confirm' && <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="Confirmar pedido">
+      <header><h2>Confirmar pedido</h2><button type="button" disabled={sending} onClick={() => { setError(''); setView('main'); }} aria-label="Fechar">×</button></header>
+      <p className={own.recap}><span>{count} {count === 1 ? 'item' : 'itens'} • {methods.find(m => m.code === method)?.name}</span><b>{money(total)}</b></p>
       {settings.ask_name && <label className={own.name}>Seu nome (opcional)<input value={name} maxLength={60} onChange={e => setName(e.target.value)} autoComplete="off" /></label>}
       {settings.ask_document && <div className={own.doc}><span>CPF na nota (opcional)<b>{documentDigits ? fmtDocument(documentDigits) : 'Não informado'}</b></span><button type="button" className={styles.soft} onClick={() => documentDigits ? setDocumentDigits('') : setAskDoc(true)}>{documentDigits ? 'Remover' : 'Informar'}</button></div>}
-      <h2>Como você vai pagar?</h2>
-      <div className={styles.ways}>{methods.map(m => <button key={m.code} type="button" className={method === m.code ? styles.on : ''} aria-pressed={method === m.code} onClick={() => { setMethod(m.code); setError(''); }}><PaymentGlyph code={m.code} /><span>{m.name}</span></button>)}</div>
-      {!methods.length && <p className={styles.bad}>Nenhuma forma de pagamento disponível. Por favor, vá ao caixa.</p>}
+      <p className={styles.hint}>Você recebe um número e paga no caixa.</p>
       {error && <p className={styles.bad} role="alert">{error}</p>}
+      <button type="button" className={styles.go} disabled={sending} onClick={() => void send()}>{sending ? 'Enviando...' : 'Confirmar'}</button>
     </section></div>}
-
-    <footer className={own.foot}>
-      {step !== 'shop' && <button type="button" className={styles.back} disabled={sending} onClick={() => { setError(''); setStep(step === 'pay' ? 'review' : 'shop'); }}>← Voltar</button>}
-      <p><span>{count} {count === 1 ? 'item' : 'itens'}</span><b>{money(total)}</b></p>
-      {step === 'pay' ? <button type="button" className={styles.go} disabled={!method || sending || !lines.length} onClick={() => void send()}>{sending ? 'Enviando...' : 'Fazer pedido'}</button>
-        : <button type="button" className={styles.go} disabled={!lines.length} onClick={() => { setError(''); setStep(step === 'shop' ? 'review' : 'pay'); }}>Continuar</button>}
-    </footer>
-
+    {view === 'leave' && <div className={styles.veil} role="presentation"><section className={styles.panel} role="alertdialog" aria-modal="true" aria-label="Voltar ao início?"><h2>Voltar ao início?</h2><p className={styles.hint}>Seu carrinho será esvaziado.</p><div className={styles.rowBtns}><button type="button" className={styles.soft} onClick={() => setView('main')}>Continuar comprando</button><button type="button" className={styles.danger} onClick={reset}>Esvaziar e voltar</button></div></section></div>}
     {askDoc && <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="CPF na nota"><header><h2>CPF na nota</h2><button type="button" onClick={() => setAskDoc(false)} aria-label="Fechar">×</button></header><DocumentPad label="Confirmar" onDone={d => { setDocumentDigits(d); setAskDoc(false); }} /></section></div>}
     {warn && <div className={styles.veil} role="presentation"><section className={styles.panel} role="alertdialog" aria-modal="true" aria-label="Ainda está aí?"><h2>Ainda está aí?</h2><p className={styles.hint}>Seu pedido será apagado em alguns segundos.</p><button type="button" className={styles.go} onClick={() => setWarn(false)}>Continuar meu pedido</button></section></div>}
   </main>;

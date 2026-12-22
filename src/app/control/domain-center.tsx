@@ -1,7 +1,13 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { controlDomainsGet, controlMainDomainSet, controlTenantSubdomainSet } from './actions';
+import { isVercelAddress, platformAddress } from '@/lib/tenant/address';
+import type { DomainState, DomainStatus } from '@/lib/vercel-domains';
+import { controlDomainsGet, controlDomainsSync, controlMainDomainSet, controlTenantSubdomainSet } from './actions';
+
+type StoreDomain = { tenant_id: string; name: string; address: string | null; custom_domain: string | null };
+type Hosting = { configured: boolean; domains: DomainStatus[]; remaining: number };
+const STATES: Record<DomainState, string> = { active: 'No ar', dns: 'Falta o DNS', verify: 'Falta provar a posse', taken: 'Em uso em outro projeto', missing: 'Não ativado', error: 'Erro na Vercel' };
 
 type TenantDomain = { tenant_id: string; name: string; subdomain: string | null; address: string | null };
 
@@ -32,6 +38,16 @@ export default function DomainCenter() {
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [stores, setStores] = useState<StoreDomain[]>([]);
+  const [hosting, setHosting] = useState<Hosting | null>(null);
+
+  const sync = useCallback(async (activate: boolean) => {
+    const r = await controlDomainsSync(activate);
+    if (!r.ok) { setMessage({ kind: 'error', text: ERRORS[String(r.error)] ?? `Não foi possível consultar a Vercel: ${String(r.error ?? 'erro')}` }); return null; }
+    const next: Hosting = { configured: r.configured === true, domains: (r.domains as DomainStatus[]) ?? [], remaining: Number(r.remaining ?? 0) };
+    setHosting(next);
+    return next;
+  }, []);
 
   const load = useCallback(async () => {
     const r = await controlDomainsGet();
@@ -39,9 +55,11 @@ export default function DomainCenter() {
     const main = String(r.main_domain ?? '');
     setMainDomain(main); setMainDraft(main);
     setTenants(Array.isArray(r.tenants) ? (r.tenants as TenantDomain[]) : []);
+    setStores(Array.isArray(r.stores) ? (r.stores as StoreDomain[]) : []);
     setDrafts({});
     setLoaded(true);
-  }, []);
+    await sync(false);
+  }, [sync]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -50,9 +68,18 @@ export default function DomainCenter() {
     return q ? tenants.filter(t => `${t.name} ${t.subdomain ?? ''}`.toLowerCase().includes(q)) : tenants;
   }, [tenants, search]);
 
+  async function activateAll() {
+    setBusy('sync'); setMessage(null);
+    const r = await sync(true);
+    setBusy(null);
+    if (!r) return;
+    const pending = r.domains.filter(d => d.state !== 'active').length;
+    setMessage(pending ? { kind: 'error', text: `${r.domains.length - pending} de ${r.domains.length} endereços no ar.${r.remaining ? ` Faltam ${r.remaining} para cadastrar: clique de novo em um minuto.` : ' Veja abaixo o que falta em cada um.'}` } : { kind: 'ok', text: 'Todos os endereços estão no ar.' });
+  }
+
   async function saveMain(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (mainDomain && mainDraft.trim() !== mainDomain && !window.confirm(`Trocar o domínio principal de ${mainDomain} para ${mainDraft.trim()}?\n\nO endereço de TODAS as bases muda junto. O DNS e o domínio na hospedagem precisam estar configurados para o novo domínio.`)) return;
+    if (mainDomain && mainDraft.trim() !== mainDomain && !window.confirm(`Trocar o domínio principal de ${mainDomain} para ${mainDraft.trim()}?\n\nO endereço de TODAS as bases muda junto. Os endereços novos são cadastrados na Vercel automaticamente. Em domínio próprio, o DNS precisa apontar para ela.`)) return;
     setBusy('main'); setMessage(null);
     const r = await controlMainDomainSet(mainDraft);
     setBusy(null);
@@ -76,12 +103,19 @@ export default function DomainCenter() {
     await load();
   }
 
+  const situation = (address: string | null) => {
+    if (!hosting?.configured) return '—';
+    const d = hosting.domains.find(x => x.name === address);
+    return d ? <span title={d.detail}>{STATES[d.state]}</span> : '—';
+  };
+  const pending = hosting?.configured ? hosting.domains.filter(d => d.state !== 'active') : [];
+
   return <>
     {message && <div className={`control-alert ${message.kind}`} role={message.kind === 'error' ? 'alert' : 'status'}>{message.text}</div>}
     <section className="control-grid-two">
       <form className="control-card control-form" onSubmit={e => void saveMain(e)}>
         <div className="control-card-head"><div><small>DOMÍNIO PRINCIPAL</small><h2>Referência de todas as bases</h2></div></div>
-        <p className="muted">Cada base fica em <strong>subdomínio.{mainDomain || 'dominio-principal'}</strong>. Trocar este valor muda o endereço de todas as bases de uma vez.</p>
+        <p className="muted">Cada base fica em <strong>{platformAddress('subdomínio', mainDomain || 'dominio-principal')}</strong>. Serve um domínio seu ou, para testes, o endereço da Vercel (thorpdv.vercel.app). Trocar este valor muda o endereço de todas as bases de uma vez.</p>
         <div className="form-grid">
           <label>Domínio principal<input value={mainDraft} onChange={e => setMainDraft(e.target.value)} placeholder="thorgestao.com.br" autoComplete="off" spellCheck={false} required/></label>
         </div>
@@ -99,19 +133,35 @@ export default function DomainCenter() {
       </div>
     </section>
     <section className="control-card">
+      <div className="control-toolbar"><div><h2>Ativação automática na Vercel</h2><p>Ao criar uma base ou trocar um domínio, o endereço é cadastrado na Vercel sozinho, com HTTPS.</p></div>{hosting?.configured && <button className="control-primary" disabled={busy === 'sync'} onClick={() => void activateAll()}>{busy === 'sync' ? 'Ativando...' : 'Ativar e conferir endereços'}</button>}</div>
+      {!hosting ? <p className="muted">Consultando a Vercel...</p> : !hosting.configured ? <>
+        <p className="muted">Desligada: falta a chave da Vercel. Faça uma vez só:</p>
+        <ol>
+          <li>Na Vercel, abra Account Settings → Tokens e crie um token para o time do projeto.</li>
+          <li>No projeto, abra Settings → Environment Variables e crie <strong>THOR_VERCEL_TOKEN</strong> com esse token e <strong>THOR_VERCEL_TEAM</strong> com o ID do time (começa com team_).</li>
+          <li>Faça um novo deploy e volte aqui.</li>
+        </ol></>
+        : pending.length === 0 ? <p className="muted">Todos os {hosting.domains.length} endereços estão no ar.</p>
+        : <div className="control-table-wrap"><table><thead><tr><th>Endereço</th><th>Situação</th><th>O que falta</th></tr></thead><tbody>{pending.map(d => <tr key={d.name}><td><strong>{d.name}</strong></td><td>{STATES[d.state]}</td>
+          <td>{d.records.length ? d.records.map(x => <div key={x.name + x.value}>{`No DNS, criar ${x.type} ${x.name} → ${x.value}`}</div>) : d.detail ?? 'Clique em Ativar e conferir endereços.'}</td></tr>)}</tbody></table></div>}
+      {mainDomain && !isVercelAddress(mainDomain) && <p className="muted">Para não mexer no DNS a cada base nova, crie no seu provedor um único registro <strong>CNAME * (curinga)</strong> com o mesmo valor mostrado para os subdomínios.</p>}
+      {hosting?.configured && stores.length > 0 && <p className="muted">Inclui {stores.length} {stores.length === 1 ? 'loja publicada' : 'lojas publicadas'} do Varejo Digital.</p>}
+    </section>
+    <section className="control-card">
       <div className="control-toolbar"><div><h2>Subdomínio de cada base</h2><p>Edite o subdomínio e salve. O endereço completo aparece ao lado.</p></div><input placeholder="Buscar base ou subdomínio..." value={search} onChange={e => setSearch(e.target.value)}/></div>
-      <div className="control-table-wrap"><table><thead><tr><th>Base</th><th>Subdomínio</th><th>Endereço</th><th>Ações</th></tr></thead><tbody>
-        {!loaded ? <tr><td colSpan={4} className="empty">Carregando...</td></tr>
-          : rows.length === 0 ? <tr><td colSpan={4} className="empty">Nenhuma base encontrada.</td></tr>
+      <div className="control-table-wrap"><table><thead><tr><th>Base</th><th>Subdomínio</th><th>Endereço</th><th>Situação</th><th>Ações</th></tr></thead><tbody>
+        {!loaded ? <tr><td colSpan={5} className="empty">Carregando...</td></tr>
+          : rows.length === 0 ? <tr><td colSpan={5} className="empty">Nenhuma base encontrada.</td></tr>
           : rows.map(t => {
             const draft = drafts[t.tenant_id] ?? t.subdomain ?? '';
             const changed = draft !== (t.subdomain ?? '');
             const valid = SUBDOMAIN_RE.test(draft);
-            const preview = draft && mainDomain ? `${draft}.${mainDomain}` : null;
+            const preview = platformAddress(draft, mainDomain) || null;
             return <tr key={t.tenant_id}>
               <td><strong>{t.name}</strong></td>
               <td><input aria-label={`Subdomínio de ${t.name}`} value={draft} onChange={e => setDrafts(d => ({ ...d, [t.tenant_id]: cleanSubdomain(e.target.value) }))} spellCheck={false} autoComplete="off"/>{changed && !valid && <small>Formato inválido</small>}</td>
-              <td>{preview ? <span>{changed ? <small>novo: </small> : null}{preview}</span> : <small>Defina o domínio principal</small>}</td>
+              <td>{preview ? <span>{changed ? <small>novo: </small> : null}{changed ? preview : <a href={`https://${preview}`} target="_blank" rel="noopener noreferrer">{preview}</a>}</span> : <small>Defina o domínio principal</small>}</td>
+              <td>{changed ? '—' : situation(preview)}</td>
               <td><button className="control-primary" disabled={!changed || !valid || busy === t.tenant_id} onClick={() => void saveTenant(t)}>{busy === t.tenant_id ? 'Salvando...' : 'Salvar'}</button></td>
             </tr>;
           })}
