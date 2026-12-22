@@ -82,5 +82,5 @@ export const NICHE_LOOK: Record<string, { emoji: string; tone: string }> = {
 export const MODULE_ICON: Record<string, string> = {
   people: 'users', sales: 'cart', products: 'cube', pricing: 'tag', stock: 'box', purchases: 'truck', finance: 'wallet',
   fiscal: 'file', production: 'flame', reports: 'bars', administration: 'building', branches: 'store', integrations: 'plug',
-  support: 'headset', pdv: 'monitor', digital_retail: 'globe',
+  support: 'headset', pdv: 'monitor', digital_retail: 'globe', self_service: 'monitor',
 };

@@ -1,0 +1,18 @@
+{
+  "id": "/totem",
+  "name": "Thor Totem",
+  "short_name": "Thor Totem",
+  "description": "Venda no totem, com ou sem internet.",
+  "lang": "pt-BR",
+  "start_url": "/totem",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "background_color": "#0a4f34",
+  "theme_color": "#0a4f34",
+  "icons": [
+    { "src": "/icons/totem-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/totem-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/totem-mascara-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -9,10 +9,15 @@ const SESSION_COOKIE = 'thorpdv_test_session';
 type SessionStatus = { ok?: boolean; must_change_password?: boolean };
 type LicenseInfo = { ok?: boolean; status?: string; modules?: Record<string, boolean> };
 
+/** Telas que exigem sessão do Thor Gestão: o painel e o totem do operador. */
+const isPrivate = (pathname: string) => pathname.startsWith('/dashboard') || pathname === '/totem';
+
 function licensedModule(pathname: string) {
+  if (pathname === '/totem') return 'sales';
   if (/^\/dashboard\/(clientes|fornecedores|perfis-pdv|usuarios-pdv|perfis-adm|usuarios-adm)/.test(pathname)) return 'people';
   if (pathname.startsWith('/dashboard/vendas')) return 'sales';
   if (pathname.startsWith('/dashboard/varejo-digital')) return 'digital_retail';
+  if (pathname.startsWith('/dashboard/autoatendimento')) return 'self_service';
   if (/^\/dashboard\/(produtos|grupos|classes|modificadores)/.test(pathname)) return 'products';
   if (pathname.startsWith('/dashboard/tabelas-precos') || pathname.startsWith('/dashboard/promocoes')) return 'pricing';
   if (pathname.startsWith('/dashboard/estoque/producao')) return 'production';
@@ -85,7 +90,7 @@ export async function proxy(request: NextRequest) {
   if (pathname === '/') return response;
 
   const token = request.cookies.get(SESSION_COOKIE)?.value;
-  const moduleKey = pathname.startsWith('/dashboard') ? licensedModule(pathname) : null;
+  const moduleKey = isPrivate(pathname) ? licensedModule(pathname) : null;
   let tempStatus: SessionStatus | null = null;
   let license: LicenseInfo | null = null;
   let hostAllowed = true;
@@ -95,7 +100,7 @@ export async function proxy(request: NextRequest) {
     const [statusResult, licenseResult, hostResult] = await Promise.all([
       supabase.rpc('temp_session_status', { p_token: token }),
       moduleKey ? supabase.rpc('erp_license_get', { p_token: token }) : Promise.resolve({ data: null }),
-      tenant.kind === 'tenant' && pathname.startsWith('/dashboard')
+      tenant.kind === 'tenant' && isPrivate(pathname)
         ? supabase.rpc('erp_session_host_check', { p_token: token, p_host: host })
         : Promise.resolve({ data: null }),
     ]);
@@ -114,7 +119,9 @@ export async function proxy(request: NextRequest) {
     hasSupabaseUser = Boolean(user);
   }
 
-  if (pathname.startsWith('/dashboard')) {
+  if (isPrivate(pathname)) {
+    // O totem usa só a sessão do Thor Gestão e volta para ele depois do login.
+    if (pathname === '/totem' && !hasTempSession) return redirectTo(request, '/login', { next: '/totem' });
     if (!hasSupabaseUser && !hasTempSession) return redirectTo(request, '/login');
     if (hasTempSession && !hostAllowed) {
       const res = redirectTo(request, '/login', { error: 'Este acesso pertence a outra empresa. Entre com um usuário desta empresa.' });
@@ -143,5 +150,5 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-// Só as rotas do Thor Gestão e a página inicial (para o subdomínio de base). Site, API e ThorControl ficam de fora.
-export const config = { matcher: ['/', '/login', '/change-password', '/dashboard/:path*'] };
+// Só as rotas do Thor Gestão, o totem do operador e a página inicial (para o subdomínio de base). Site, API, Autoatendimento (tem chave própria) e ThorControl ficam de fora.
+export const config = { matcher: ['/', '/login', '/change-password', '/dashboard/:path*', '/totem'] };

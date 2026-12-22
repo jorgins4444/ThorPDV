@@ -197,6 +197,8 @@ As telas usam o shell `[...slug]/advanced-shell.tsx`, com o menu definido em `[.
 | **Administrativo** | `administrativo/empresas` (Matriz), `filiais`, `auditoria`, `pdv-desktop`, `pdvs` | `erp_headquarters_*`, `erp_branch_*` (limite de filiais da licença), auditoria com cursor, pareamento de PDV (`erp_pdv_generate_enrollment`, `erp_pdv_devices`, reconectar e remover) |
 | **Configurações** | `configuracoes`, `configuracoes/opcoes-vendas` | Configuração da filial (grupos tributários, taxa de entrega, integrações de pagamento, pareamento SmartPOS); formas de pagamento, bandeiras, adquirentes e parcelas |
 | **Relatórios** | `relatorios`, `relatorios/[report]` (31 relatórios), `relatorios/studio` | `erp_report_v4` (fechamento de caixa, curva ABC, margem, DRE gerencial, comissão, vendas por CFOP…); Report Studio com workbooks salvos (`erp_report_studio_*`) |
+| **Totem do Operador** | `/totem` (PWA, tela cheia) | `TotemApp`. Vende com ou sem internet: cada venda é gravada no aparelho (IndexedDB) com um UUID e enviada por `erp_totem_sale_push`, que a registra uma vez só. Sem internet, aceita apenas dinheiro e cartão na maquininha do operador, com o caixa aberto no mesmo dia. Se preço, estoque ou caixa mudaram, a venda volta como "Não entrou" para o operador resolver |
+| **Autoatendimento** | `/dashboard/autoatendimento` (gestão) e `/autoatendimento` (aparelho do cliente, PWA) | Módulo `self_service`. O cliente monta o pedido, recebe um número e paga no caixa; o operador recebe pelo totem, em Pedidos. Sem desconto, a prazo, crédito da loja ou vale, regra garantida também no banco. O aparelho é ativado por código de 8 caracteres (30 min, uso único) e só mostra produtos com Autoatendimento marcado |
 | **Outros** | `integracoes`, `atendimento`, `ajuda` | CRUD genérico (`ModuleClient`) |
 
 ### 5.5 Padrão de acesso a dados
@@ -558,6 +560,7 @@ O licenciamento é gerido no ThorControl e fica em `tenant_licenses`, com histó
 - **Status:** `trial`, `active`, `suspended` (bloqueio imediato do Gestão e do PDV) e `cancelled`.
 - **Limites:** usuários do Gestão (`management_user_limit`), terminais PDV (`pdv_terminal_limit`) e unidades (`branch_limit`, contando a Matriz). Também guarda `expires_at`, `plan_name` e `monthly_amount`.
 - **15 módulos:** people, sales, products, pricing, stock, purchases, finance, fiscal, production, reports, administration, branches, integrations, support e pdv.
+- **Módulos opcionais (desligados até serem ativados):** `digital_retail` (Varejo Digital) e `self_service` (Autoatendimento). A lista fica em `src/lib/license-modules.ts`.
 - **Onde é aplicado:** `proxy.ts` (rotas web), menu do `AdvancedShell`, `pdvLicenseGuard` (API do PDV), `device-access-v133.js` (PDV) e triggers de limite no banco.
 - **Planos no site público:** Básico R$ 99,90, Intermediário R$ 149,90 e Avançado R$ 199,90, fixos no código de `src/app/page.tsx`.
 

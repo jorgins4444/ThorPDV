@@ -6,7 +6,7 @@ import { login } from './actions';
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; message?: string }>;
+  searchParams: Promise<{ error?: string; message?: string; next?: string }>;
 }) {
   const params = await searchParams;
   // Nome da empresa quando o acesso vem pelo subdomínio da base (gravado pelo proxy).
@@ -20,6 +20,7 @@ export default async function LoginPage({
       notice={params.message}
     >
       <form className={styles.form}>
+        {params.next === '/totem' && <input type="hidden" name="next" value="/totem" />}
         <div className={styles.field}>
           <label htmlFor="email">E-mail</label>
           <input id="email" name="email" type="email" autoComplete="username" required autoFocus placeholder="administrador@empresa.com.br" />

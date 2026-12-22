@@ -49,8 +49,12 @@ export const advancedMenu: MenuGroup[] = [
   { key: 'vendas', label: 'Vendas', icon: 'cart', sections: [{ items: [
     { label: 'Operações de Caixa', href: '/dashboard/vendas', module: 'sales' },
     { label: 'Nova Venda', href: '/dashboard/vendas/nova', module: 'sales' },
+    { label: 'Totem do Operador', href: '/totem', module: 'sales', keywords: 'pwa tela cheia toque sem internet offline' },
     { label: 'Pedidos de Venda', href: '/dashboard/vendas/pedidos', module: 'sales' },
     { label: 'Devoluções', href: '/dashboard/vendas/devolucoes', module: 'sales', keywords: 'troca vale crédito' },
+  ] }] },
+  { key: 'autoatendimento', label: 'Autoatendimento', icon: 'store', sections: [{ items: [
+    { label: 'Totens e Pedidos', href: '/dashboard/autoatendimento', module: 'self_service', keywords: 'totem quiosque cliente sozinho senha' },
   ] }] },
   { key: 'varejo-digital', label: 'Varejo Digital', icon: 'store', sections: [{ items: [
     { label: 'Loja Online', href: '/dashboard/varejo-digital', module: 'digital_retail', keywords: 'catálogo ecommerce site vitrine whatsapp domínio' },
