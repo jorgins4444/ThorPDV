@@ -14,6 +14,9 @@ import { SaleCashOpen, userCashState, type CashState } from './sale-cash-open';
 import { crediarioLimit, SaleCustomerPicker, SaleCustomerRegister, type CustomerSeed, type SaleCustomer } from './sale-customer';
 import { nfceBlock } from '@/lib/nfce-rules';
 import { documentValid } from '@/lib/br-document';
+import { defaultPrefs, parsePrefs, PDV_FONTS, PDV_PREFS_KEY, shortcutFromEvent, type PdvPart, type PdvPrefs } from '@/lib/pdv-prefs';
+import { ProductLine, SaleProductBrowser } from './sale-product-browser';
+import { SaleSettings, type ShortcutMethod } from './sale-settings';
 
 type Row=Record<string,unknown>;
 type CartItem={product_id:string;name:string;sku:string;unit:string;quantity:number;price:number;discount:number;stock:number;image?:string};
@@ -106,6 +109,10 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
   const searchRef=useRef<HTMLInputElement>(null);
   const finishRef=useRef<()=>void>(()=>{});
   const escapeRef=useRef<()=>void>(()=>{});
+  const shortcutRef=useRef<(key:string)=>boolean>(()=>false);
+  const [prefs,setPrefs]=useState<PdvPrefs>(defaultPrefs);
+  const [browsing,setBrowsing]=useState(false);
+  const [settingsOpen,setSettingsOpen]=useState(false);
 
   useEffect(()=>{
     const q=search.trim();
@@ -159,6 +166,10 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
     try{const saved=JSON.parse(localStorage.getItem(RECENT_KEY)||'[]');if(Array.isArray(saved))setRecent(saved.slice(0,8));}catch{}
   },[]);
 
+  useEffect(()=>{try{setPrefs(parsePrefs(localStorage.getItem(PDV_PREFS_KEY)));}catch{}},[]);
+  function savePrefs(next:PdvPrefs){setPrefs(next);try{localStorage.setItem(PDV_PREFS_KEY,JSON.stringify(next));}catch{}}
+  const part=(id:PdvPart)=>({'--pdv-zoom':prefs.look[id].size/100,'--pdv-font':PDV_FONTS.find(f=>f.id===prefs.look[id].font)?.stack} as React.CSSProperties);
+
   async function loadStats(){
     const today=new Date();const yesterday=new Date(today);yesterday.setDate(today.getDate()-1);
     const r=await dashboardLoad(localDay(yesterday),localDay(today)).catch(()=>null);
@@ -172,7 +183,7 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
   useEffect(()=>{void loadStats()},[]);
 
   useEffect(()=>{
-    const onKey=(e:KeyboardEvent)=>{if(e.key==='F10'){e.preventDefault();finishRef.current();}else if(e.key==='Escape'){escapeRef.current();}};
+    const onKey=(e:KeyboardEvent)=>{if(e.key==='F10'){e.preventDefault();finishRef.current();}else if(e.key==='Escape'){escapeRef.current();}else{const key=shortcutFromEvent(e);if(key&&shortcutRef.current(key))e.preventDefault();}};
     window.addEventListener('keydown',onKey);
     return()=>window.removeEventListener('keydown',onKey);
   },[]);
@@ -213,24 +224,32 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
     return r.data.filter(p=>num(p.stock)>0).slice(0,40);
   }
 
-  function addProduct(p:Row|null|undefined){
-    if(!p)return;
+  /** Inclui o produto na venda. Devolve o motivo quando não dá, ou ''. */
+  function putInCart(p:Row){
     const available=num(p.stock);
-    if(qty<=0){setMessage('Quantidade inválida.');return;}
+    if(qty<=0)return 'Quantidade inválida.';
     const id=str(p.id);
     const inCart=cart.filter(i=>i.product_id===id).reduce((sum,i)=>sum+i.quantity,0);
-    if(inCart+qty>available){setMessage(`Estoque insuficiente. Disponível: ${available}${inCart?` (${inCart} já na venda)`:''}.`);return;}
+    if(inCart+qty>available)return `Estoque insuficiente. Disponível: ${available}${inCart?` (${inCart} já na venda)`:''}.`;
     const price=num(p.effective_price);
     setCart(current=>{
       const index=current.findIndex(i=>i.product_id===id&&i.discount===0);
       if(index<0)return [...current,{product_id:id,name:str(p.name),sku:str(p.sku??''),unit:str(p.unit??'UN'),quantity:qty,price,discount:0,stock:available,image:productImage(p)}];
       return current.map((item,n)=>n===index?{...item,quantity:item.quantity+qty,stock:available}:item);
     });
-    setQty(1);setSearch('');setCatalog([]);setMessage('');rememberProduct(p);
+    setQty(1);setMessage('');rememberProduct(p);
+    return '';
+  }
+  function addProduct(p:Row|null|undefined){
+    if(!p)return;
+    const problem=putInCart(p);
+    if(problem){setMessage(problem);return;}
+    setSearch('');setCatalog([]);
     searchRef.current?.focus();
   }
+  function closeBrowser(){setBrowsing(false);searchRef.current?.focus();}
   function rememberProduct(p:Row){
-    const item={id:str(p.id),name:str(p.name),sku:str(p.sku??''),barcode:str(p.barcode??''),unit:str(p.unit??'UN'),effective_price:num(p.effective_price),stock:num(p.stock),image_url:productImage(p)};
+    const item={id:str(p.id),name:str(p.name),sku:str(p.sku??''),product_code:str(p.product_code??''),barcode:str(p.barcode??''),unit:str(p.unit??'UN'),effective_price:num(p.effective_price),stock:num(p.stock),image_url:productImage(p)};
     setRecent(current=>{const next=[item,...current.filter(x=>str(x.id)!==item.id)].slice(0,8);try{localStorage.setItem(RECENT_KEY,JSON.stringify(next));}catch{}return next;});
   }
   /** Produto da lista de recentes: consulta preço e estoque atuais antes de adicionar. */
@@ -323,7 +342,7 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
     setCheckoutOpen(true);
   }
   const [checkoutError,setCheckoutError]=useState('');
-  useEffect(()=>{if(checkoutOpen)window.setTimeout(()=>{amountRef.current?.focus();amountRef.current?.select();},30);},[checkoutOpen,draftMethod]);
+  useEffect(()=>{if(checkoutOpen)window.setTimeout(()=>{amountRef.current?.focus();amountRef.current?.select();},30);},[checkoutOpen,draftMethod,condition]);
   useEffect(()=>{
     if(!checkoutOpen||!isCrediario||!customer?.id)return;
     let active=true;
@@ -383,11 +402,25 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
     {draftMethod==='credit_card'&&<label>Parcelas<select value={draftInstallments} onChange={e=>setDraftInstallments(Math.max(num(e.target.value),1))}>{creditInstallments.map(x=><option key={num(x.installments)} value={num(x.installments)}>{num(x.installments)}x{num(x.interest_percent)>0?` · taxa ${num(x.interest_percent).toLocaleString('pt-BR')}%`:''}</option>)}</select></label>}
   </div>;
 
+  const termMethods=(['crediario','boleto'] as const).filter(k=>terms.some(t=>str(t.method)===k)).map(k=>({code:k as string,name:k==='boleto'?'Boleto a prazo':'Crediário'}));
+  const shortcutMethods:ShortcutMethod[]=[...methods.map(m=>({code:str(m.code),name:str(m.name)})),...termMethods];
+  const methodKey=(code:string)=>prefs.shortcuts[code]?<span className={styles.methodKey}>{prefs.shortcuts[code]}</span>:null;
   const canFinish=cart.length>0&&!saving&&!checkingCash&&methods.length>0;
   // Atalhos: a função mais recente fica na ref, atualizada depois de cada render.
   useEffect(()=>{
-    finishRef.current=()=>{if(registerSeed||cashMovement||discountTarget||cashGate)return;if(checkoutOpen){if(canConfirm)void confirmSale();else if(remaining>0.009&&condition==='immediate')addPayment();}else if(canFinish)void openCheckout();};
-    escapeRef.current=()=>{if(registerSeed)setRegisterSeed(null);else if(cashGate)setCashGate(null);else if(cashMovement)setCashMovement(null);else if(discountTarget)setDiscountTarget(null);else if(checkoutOpen&&!saving)setCheckoutOpen(false);};
+    finishRef.current=()=>{if(settingsOpen||browsing||registerSeed||cashMovement||discountTarget||cashGate)return;if(checkoutOpen){if(canConfirm)void confirmSale();else if(remaining>0.009&&condition==='immediate')addPayment();}else if(canFinish)void openCheckout();};
+    escapeRef.current=()=>{if(settingsOpen)setSettingsOpen(false);else if(browsing)closeBrowser();else if(registerSeed)setRegisterSeed(null);else if(cashGate)setCashGate(null);else if(cashMovement)setCashMovement(null);else if(discountTarget)setDiscountTarget(null);else if(checkoutOpen&&!saving)setCheckoutOpen(false);};
+    // Atalho de forma de pagamento: abre o pagamento, se preciso, já na forma escolhida.
+    shortcutRef.current=key=>{
+      const method=shortcutMethods.find(m=>prefs.shortcuts[m.code]===key);
+      if(!method)return false;
+      if(settingsOpen||browsing||registerSeed||cashMovement||discountTarget||cashGate||saving)return true;
+      if(checkoutOpen?remaining<=0.009:!canFinish||document.querySelector('[role="dialog"]'))return true;
+      if(termMethods.some(m=>m.code===method.code))startTerm(method.code);
+      else{if(condition==='term'){setCondition('immediate');setDraftAmount(moneyInput(remaining));}setDraftMethod(method.code);setCheckoutError('');}
+      if(!checkoutOpen)void openCheckout();
+      return true;
+    };
   });
 
   const modalBase=discountTarget?.scope==='sale'?subtotal:(discountTarget?.scope==='item'&&discountTarget.index!==undefined?((cart[discountTarget.index]?.quantity??0)*(cart[discountTarget.index]?.price??0)):0);
@@ -398,15 +431,16 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
   const tableName=tableId?str(priceTables.find(t=>str(t.id)===tableId)?.name):'Tabela padrão vigente';
 
   return <div className={styles.studio} data-own-style="">
-    <div className={styles.actions}>
+    <div className={`${styles.actions} ${styles.part}`} style={part('top')}>
       <Link href="/dashboard/vendas/pedidos" className={styles.action} prefetch={false}><SaleIcon.document size={18}/>Pré-venda</Link>
       <button type="button" className={styles.action} onClick={()=>setCashMovement('withdrawal')} title="Retirar dinheiro do caixa"><SaleIcon.minusCircle size={18}/>Sangria</button>
       <button type="button" className={styles.action} onClick={()=>setCashMovement('supply')} title="Colocar dinheiro no caixa"><SaleIcon.plusCircle size={18}/>Suprimento</button>
       <button type="button" className={`${styles.action} ${styles.cancel}`} onClick={cancelSale} disabled={!cart.length&&saleDiscount===0}><SaleIcon.trash size={18}/>Cancelar Venda</button>
+      <button type="button" className={`${styles.action} ${styles.gear}`} onClick={()=>setSettingsOpen(true)} title="Configurações do PDV: atalhos e aparência" aria-label="Configurações do PDV"><SaleIcon.gear size={20}/></button>
     </div>
-    <div className={styles.controls}><SalePrintControl onModelChange={setDocumentModel}/><SaleUserCashControl onOpenCash={()=>setCashGate({state:'none',forSale:false})} onUnlinked={()=>setCashGate({state:'unlinked',forSale:false})}/></div>
+    <div className={`${styles.controls} ${styles.part}`} style={part('top')}><SalePrintControl onModelChange={setDocumentModel}/><SaleUserCashControl onOpenCash={()=>setCashGate({state:'none',forSale:false})} onUnlinked={()=>setCashGate({state:'unlinked',forSale:false})}/></div>
 
-    <div className={styles.topRow}>
+    <div className={`${styles.topRow} ${styles.part}`} style={part('find')}>
       <div className={styles.findBar}>
         <label className={styles.findBox}>
           <SaleIcon.search size={22}/>
@@ -424,15 +458,20 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
     </div>
 
     <div className={styles.columns}>
-      <section className={styles.panel}>
+      <section className={`${styles.panel} ${styles.part}`} style={part('products')}>
         <header className={styles.panelHead}>
           <span className={styles.panelGlyph}><SaleIcon.box size={22}/></span>
           <h3>Produtos</h3>
           <small className={styles.panelHint}>{catalogLoading?'Buscando...':hasSearch?`${filteredCatalog.length} encontrado(s)`:recent.length?'Usados recentemente':''}</small>
-          <Link href="/dashboard/produtos" className={styles.seeAll} prefetch={false}>Ver todos <SaleIcon.chevronRight size={16}/></Link>
+          <span className={styles.viewSwitch} role="group" aria-label="Visualização dos produtos">
+            <button type="button" className={prefs.view==='grid'?styles.viewOn:''} aria-pressed={prefs.view==='grid'} onClick={()=>savePrefs({...prefs,view:'grid'})} title="Ver em cartões" aria-label="Ver em cartões"><SaleIcon.grid size={17}/></button>
+            <button type="button" className={prefs.view==='list'?styles.viewOn:''} aria-pressed={prefs.view==='list'} onClick={()=>savePrefs({...prefs,view:'list'})} title="Ver em lista" aria-label="Ver em lista"><SaleIcon.list size={18}/></button>
+          </span>
+          <button type="button" className={styles.seeAll} onClick={()=>setBrowsing(true)}>Ver todos <SaleIcon.chevronRight size={16}/></button>
         </header>
         {catalogLoading&&hasSearch?<div className={styles.empty}><SaleIcon.search size={34}/><b>Buscando produtos...</b><span>Consultando só os itens compatíveis com a pesquisa.</span></div>
           :shownProducts.length===0?<div className={styles.empty}><SaleIcon.search size={34}/><b>{hasSearch?'Nenhum produto encontrado':'Pesquise para localizar um produto'}</b><span>{hasSearch?'Confira o código ou o nome digitado e o estoque disponível.':'Digite o nome, o código interno ou o código de barras. Os produtos vendidos aparecem aqui para adicionar com um clique.'}</span></div>
+          :prefs.view==='list'?<div className={styles.lineList}>{shownProducts.map(p=><ProductLine key={str(p.id)} product={p} onAdd={()=>hasSearch?addProduct(p):void addRecent(p)}/>)}</div>
           :<div className={styles.productList}>
             {shownProducts.map(p=>{
               const image=productImage(p);
@@ -448,7 +487,7 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
           </div>}
       </section>
 
-      <aside className={`${styles.panel} ${styles.salePanel}`}>
+      <aside className={`${styles.panel} ${styles.salePanel} ${styles.part}`} style={part('cart')}>
         <header className={styles.panelHead}>
           <span className={styles.panelGlyphPlain}><SaleIcon.cart size={30}/></span>
           <h3>Venda</h3>
@@ -488,7 +527,7 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
       </aside>
     </div>
 
-    <div className={styles.bottomRow}>
+    <div className={`${styles.bottomRow} ${styles.part}`} style={part('bottom')}>
       <div className={styles.stats}>
         <div><span className={styles.statGlyph}><SaleIcon.trendUp size={30}/></span><span><small>Venda de Hoje</small><b>{stats?money(stats.total):'—'}{stats?.change!=null&&<em className={stats.change<0?styles.down:''}>{stats.change<0?'▼':'▲'} {Math.abs(stats.change).toLocaleString('pt-BR',{maximumFractionDigits:1})}%</em>}</b></span></div>
         <div><span className={styles.statGlyph}><SaleIcon.bag size={28}/></span><span><small>Vendas Realizadas</small><b>{stats?stats.count.toLocaleString('pt-BR'):'—'}</b></span></div>
@@ -512,7 +551,7 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
       </section>
     </div>}
 
-    {checkoutOpen&&<div className={styles.overlay} data-thor-feedback-ui="true" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!saving)setCheckoutOpen(false)}}>
+    {checkoutOpen&&<div className={`${styles.overlay} ${styles.part}`} style={part('checkout')} data-thor-feedback-ui="true" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!saving)setCheckoutOpen(false)}}>
       <section className={styles.sheet} role="dialog" aria-modal="true" aria-label="Pagamento da venda">
         <header className={styles.sheetHead}><div><small>FINALIZAR VENDA</small><h3>Pagamento</h3></div><button type="button" className={styles.sheetX} onClick={()=>setCheckoutOpen(false)} disabled={saving} aria-label="Fechar">×</button></header>
         <div className={styles.payTotals}>
@@ -531,8 +570,8 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
         {lastChange>0&&remaining<=0.009&&<p className={styles.changeLine}>Troco: <b>{money(lastChange)}</b></p>}
         {remaining>0.009&&condition==='immediate'&&<>
           <p className={styles.sheetLabel}>Forma de pagamento</p>
-          <div className={styles.methods}>{methods.map(x=>{const code=str(x.code);const active=draftMethod===code;return <button type="button" key={code} className={`${styles.method} ${active?styles.methodActive:''}`} aria-pressed={active} onClick={()=>{setDraftMethod(code);setCheckoutError('')}}>{active&&<span className={styles.methodCheck}><SaleIcon.check size={12}/></span>}<PaymentGlyph code={code}/><span>{str(x.name)}</span></button>})}
-            {(['crediario','boleto'] as const).filter(k=>terms.some(t=>str(t.method)===k)).map(k=><button type="button" key={k} className={styles.method} aria-pressed={false} onClick={()=>startTerm(k)}><PaymentGlyph code={k}/><span>{k==='boleto'?'Boleto a prazo':'Crediário'}</span></button>)}
+          <div className={styles.methods}>{methods.map(x=>{const code=str(x.code);const active=draftMethod===code;return <button type="button" key={code} className={`${styles.method} ${active?styles.methodActive:''}`} aria-pressed={active} onClick={()=>{setDraftMethod(code);setCheckoutError('')}}>{active&&<span className={styles.methodCheck}><SaleIcon.check size={12}/></span>}{methodKey(code)}<PaymentGlyph code={code}/><span>{str(x.name)}</span></button>})}
+            {termMethods.map(m=><button type="button" key={m.code} className={styles.method} aria-pressed={false} onClick={()=>startTerm(m.code)}>{methodKey(m.code)}<PaymentGlyph code={m.code}/><span>{m.name}</span></button>)}
           </div>
           {isDraftCard&&cardFields}
           {isDraftCard&&!acquirers.length&&<p className={styles.warning}>Habilite uma credenciadora em <Link href="/dashboard/configuracoes/opcoes-vendas">Opções de Vendas →</Link></p>}
@@ -559,6 +598,8 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
       </section>
     </div>}
 
+    {browsing&&<div className={styles.part} style={part('products')}><SaleProductBrowser tableId={tableId} quantityOf={id=>cart.filter(i=>i.product_id===id).reduce((sum,i)=>sum+i.quantity,0)} onAdd={putInCart} onClose={closeBrowser}/></div>}
+    {settingsOpen&&<SaleSettings prefs={prefs} methods={shortcutMethods} onChange={savePrefs} onClose={()=>setSettingsOpen(false)}/>}
     {registerSeed&&<SaleCustomerRegister seed={registerSeed} onClose={()=>setRegisterSeed(null)} onDone={c=>{setCustomer(c);setRegisterSeed(null);setCheckoutError('')}}/>}
     {cashMovement&&<SaleCashMovement key={cashMovement} type={cashMovement} onClose={()=>setCashMovement(null)} onOpenCash={()=>{setCashMovement(null);setCashGate({state:'none',forSale:false})}}/>}
     {cashGate&&<SaleCashOpen {...cashGate} onClose={()=>setCashGate(null)} onOpened={()=>{const next=cashGate.forSale;setCashGate(null);if(next)startCheckout();else setMessage('Caixa aberto.')}} onCloseOld={()=>{setCashGate(null);window.dispatchEvent(new Event('thorgestao:cash-close-request'))}}/>}

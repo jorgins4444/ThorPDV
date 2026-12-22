@@ -31,6 +31,8 @@ export const SaleIcon = {
   plusCircle: (p: IconProps) => <Svg {...p}><circle cx="12" cy="12" r="10" /><path d="M12 8v8M8 12h8" /></Svg>,
   trendUp: (p: IconProps) => <Svg {...p}><path d="M3 20h18" /><path d="M5 16l4-5 3 3 6-7" /><path d="M14 7h4v4" /></Svg>,
   bag: (p: IconProps) => <Svg {...p}><path d="M5 8h14l-1 13H6z" /><path d="M9 8V6a3 3 0 016 0v2" /></Svg>,
+  list: (p: IconProps) => <Svg {...p}><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01" /></Svg>,
+  gear: (p: IconProps) => <Svg {...p}><circle cx="12" cy="12" r="3.2" /><path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-2.88 1.2V21a2 2 0 11-4 0v-.09a1.7 1.7 0 00-2.91-1.2l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.7 1.7 0 00-1.2-2.88H3a2 2 0 110-4h.09a1.7 1.7 0 001.2-2.91l-.06-.06a2 2 0 112.83-2.83l.06.06a1.7 1.7 0 002.88-1.2V3a2 2 0 114 0v.09a1.7 1.7 0 002.88 1.2l.06-.06a2 2 0 112.83 2.83l-.06.06a1.7 1.7 0 001.2 2.88H21a2 2 0 110 4h-.09a1.7 1.7 0 00-1.51 1z" /></Svg>,
   clock: (p: IconProps) => <Svg {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></Svg>,
 };
 
