@@ -31,6 +31,9 @@ const groups = [
     ['Margem por Produto','/dashboard/relatorios/margem-produto','Receita, custo, lucro e margem por produto.'],
     ['CMV','/dashboard/relatorios/cmv','Custo das mercadorias vendidas por dia.'],
     ['Lucro Bruto','/dashboard/relatorios/lucro-bruto','Lucro bruto e margem ao longo do período.'],
+    ['Despesas por Categoria','/dashboard/relatorios/despesas-categoria','Despesas agrupadas pela categoria financeira.'],
+    ['Despesas por Centro de Custo','/dashboard/relatorios/despesas-centro-custo','Despesas distribuídas por centro de custo.'],
+    ['Razão Gerencial','/dashboard/relatorios/razao-gerencial','Lançamentos por conta do plano de contas gerencial.'],
   ]],
   ['Financeiro',[
     ['Demonstrativo de Fluxo de Caixa','/dashboard/relatorios/fluxo-caixa','Realizado, previsto, entradas e saídas.'],
