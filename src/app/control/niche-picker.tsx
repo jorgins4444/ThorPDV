@@ -12,7 +12,7 @@ type Props = {
   confirmModules?: boolean;
 };
 
-const SCREEN_NAMES: Record<string, string> = {
+export const SCREEN_NAMES: Record<string, string> = {
   '/dashboard/modificadores': 'Modificadores',
   '/dashboard/produtos/atributos': 'Atributos',
   '/dashboard/produtos/marcas': 'Marcas',
