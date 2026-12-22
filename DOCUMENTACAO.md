@@ -201,6 +201,8 @@ As telas usam o shell `[...slug]/advanced-shell.tsx`, com o menu definido em `[.
 | **Autoatendimento** | `/dashboard/autoatendimento` (gestão) e `/autoatendimento` (aparelho do cliente, PWA) | Módulo `self_service`. O cliente monta o pedido, recebe um número e paga no caixa; o operador recebe pelo totem, em Pedidos. Sem desconto, a prazo, crédito da loja ou vale, regra garantida também no banco. O aparelho é ativado por código de 8 caracteres (30 min, uso único) e só mostra produtos com Autoatendimento marcado |
 | **Outros** | `integracoes`, `atendimento`, `ajuda` | CRUD genérico (`ModuleClient`) |
 
+**Padrão visual das telas de lista:** todas seguem o modelo de Contas a Receber: cartões coloridos, barra de filtros, tabela com cabeçalho escuro, faixa de totais e paginação. As peças ficam em `list-kit.tsx` (cartões, selo de situação, menu de ações, paginação) e `data-list.tsx` (`DataList`, `FormCard`, `Notice`), com o estilo no bloco `lk` de `src/app/screens.css`. Tela nova deve usar essas peças. Os cadastros abrem pelo botão "Novo" e fecham ao salvar; relatórios imprimem todas as linhas, não só a página aberta. No celular o menu lateral fica fechado e abre pelo botão "Menu".
+
 ### 5.5 Padrão de acesso a dados
 
 - Os Server Components carregam o estado inicial em paralelo (`Promise.all`) e entregam aos componentes client `XxxWorkspace`.

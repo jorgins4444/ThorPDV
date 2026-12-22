@@ -2,6 +2,8 @@
 
 import { useMemo,useState,useTransition } from 'react';
 import { erpSave } from './actions';
+import { DataList, FormCard, Notice } from './data-list';
+import { ActButton, KitIcon, KpiCards, RowMenu, StatePill } from './list-kit';
 import { setPdvOperatorCommission, setPdvOperatorPin } from './operator-actions';
 
 type Row=Record<string,unknown>;
@@ -48,7 +50,7 @@ const effectiveAccess=(profile?:Row)=>{
 export function OperatorWorkspace({initialUsers,profiles,branches}:{initialUsers:Row[];profiles:Row[];branches:Row[]}){
   const [users,setUsers]=useState(initialUsers);const [pending,startTransition]=useTransition();const [message,setMessage]=useState('');
   const emptyForm=()=>({id:'',name:'',email:'',profile_id:text(profiles.find(p=>p.active!==false)?.id),branch_id:text(branches[0]?.id),active:true,pin:'',commission_percent:'0'});
-  const [form,setForm]=useState(emptyForm);
+  const [form,setForm]=useState(emptyForm);const [formOpen,setFormOpen]=useState(false);
   const profileMap=useMemo(()=>new Map(profiles.map(p=>[text(p.id),p])),[profiles]);
   const selectedProfile=profileMap.get(form.profile_id);
   const reset=()=>setForm(emptyForm());
@@ -67,13 +69,14 @@ export function OperatorWorkspace({initialUsers,profiles,branches}:{initialUsers
     if(!commissionResult.ok)return setMessage(`Usuário salvo, mas a comissão falhou: ${text(commissionResult.error)}`);
     if(form.pin){const pin=await setPdvOperatorPin(id,form.pin);if(!pin.ok)return setMessage(`Usuário salvo, mas o PIN falhou: ${text(pin.error)}`);}
     setUsers(prev=>{const profile=profileMap.get(form.profile_id);const branch=branches.find(b=>text(b.id)===form.branch_id);const next={id,name:form.name,email:form.email,profile_id:form.profile_id,profile:text(profile?.name),branch_id:form.branch_id,branch:text(branch?.name),active:form.active,commission_percent:commission};return form.id?prev.map(u=>text(u.id)===form.id?{...u,...next}:u):[next,...prev];});
-    reset();setMessage('Operador salvo. O perfil e as permissões serão aplicados no próximo sync/login do ThorPDV Desktop.');
+    reset();setFormOpen(false);setMessage('Operador salvo. O perfil e as permissões serão aplicados no próximo sync/login do ThorPDV Desktop.');
   });
-  const edit=(u:Row)=>setForm({id:text(u.id),name:text(u.name),email:text(u.email),profile_id:text(u.profile_id),branch_id:text(u.branch_id),active:u.active!==false,pin:'',commission_percent:text(u.commission_percent||0)});
+  const edit=(u:Row)=>{setMessage('');setFormOpen(true);setForm({id:text(u.id),name:text(u.name),email:text(u.email),profile_id:text(u.profile_id),branch_id:text(u.branch_id),active:u.active!==false,pin:'',commission_percent:text(u.commission_percent||0)});};
   const quickPin=(u:Row)=>{const value=window.prompt(`Novo PIN para ${text(u.name)} (4 a 8 dígitos):`,'');if(value==null)return;startTransition(async()=>{const r=await setPdvOperatorPin(text(u.id),value);setMessage(r.ok?`PIN de ${text(u.name)} atualizado. Sincronize o PDV Desktop.`:text(r.error||'Falha ao alterar PIN.'));});};
-  return <div className="operator-admin-grid">
-    <section className="operator-admin-card">
-      <div className="operator-admin-head"><div><span>CADASTRO PDV</span><h2>{form.id?'Editar operador':'Novo operador'}</h2><p>Usuários sincronizados com os caixas Windows para identificação por PIN.</p></div>{form.id?<button className="secondary" onClick={reset}>Novo</button>:null}</div>
+  const supervisors=users.filter(u=>effectiveAccess(profileMap.get(text(u.profile_id))).includes('Supervisor')).length;
+  const activeCount=users.filter(u=>u.active!==false).length;
+  if(formOpen)return <div className="lk">
+    <FormCard title={form.id?'Editar operador':'Novo operador'} hint="Usuários sincronizados com os caixas Windows para identificação por PIN." onClose={()=>{reset();setMessage('');setFormOpen(false);}}>
       <div className="operator-form-grid">
         <label><span>Nome</span><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Ex.: João - Caixa"/></label>
         <label><span>E-mail / identificador</span><input value={form.email} onChange={e=>setForm({...form,email:e.target.value})} placeholder="operador@empresa.local"/></label>
@@ -85,11 +88,27 @@ export function OperatorWorkspace({initialUsers,profiles,branches}:{initialUsers
       </div>
       <div className={`operator-effective-access ${permission(selectedProfile?.permissions,'supervisor','authorize')===true?'supervisor':''}`}><div><span>ACESSO EFETIVO DO PERFIL</span><strong>{text(selectedProfile?.name)||'Nenhum perfil selecionado'}</strong></div><div>{effectiveAccess(selectedProfile).map(label=><b key={label}>{label}</b>)}</div><small>Estas são as permissões cadastradas no perfil. A aplicação efetiva no ThorPDV depende da sincronização do servidor; o nome do usuário não altera permissões.</small></div>
       <div className="operator-actions"><button className="primary" disabled={pending} onClick={save}>{pending?'Salvando...':'Salvar operador'}</button></div>{message?<div className="operator-message">{message}</div>:null}
-    </section>
-    <section className="operator-admin-card">
-      <div className="operator-admin-head"><div><span>OPERADORES</span><h2>Usuários do caixa</h2><p>{users.length} usuário(s) PDV cadastrado(s). Confira a coluna <b>Acesso efetivo</b> antes de testar.</p></div></div>
-      <div className="operator-table-wrap"><table className="operator-table"><thead><tr><th>Nome</th><th>Perfil</th><th>Acesso efetivo</th><th>Filial</th><th>Comissão</th><th>Status</th><th>Ações</th></tr></thead><tbody>{users.map(u=>{const profile=profileMap.get(text(u.profile_id));const access=effectiveAccess(profile);return <tr key={text(u.id)}><td><strong>{text(u.name)}</strong><small>{text(u.email)||'—'}</small></td><td><strong>{text(profile?.name)||'Perfil não encontrado'}</strong>{!profile?<small className="operator-profile-warning">Vínculo inválido: confira o perfil cadastrado</small>:profile.active===false?<small className="operator-profile-warning">Perfil inativo</small>:null}</td><td><div className="operator-access-chips">{access.map(label=><span className={label==='Supervisor'?'supervisor':''} key={label}>{label}</span>)}</div></td><td>{text(u.branch)||'Todas'}</td><td>{Number(u.commission_percent||0).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:2})}%</td><td><span className={u.active===false?'op-inactive':'op-active'}>{u.active===false?'Inativo':'Ativo'}</span></td><td><div className="op-row-actions"><button onClick={()=>edit(u)}>Editar</button><button onClick={()=>quickPin(u)}>Definir PIN</button></div></td></tr>})}</tbody></table></div>
-    </section>
+    </FormCard>
+  </div>;
+
+  return <div className="lk">
+    <Notice text={message} onClose={()=>setMessage('')}/>
+    <KpiCards label="Resumo dos operadores" items={[
+      {label:'Operadores',value:users.length,icon:'people',tone:'blue'},{label:'Ativos',value:activeCount,icon:'check',tone:'green'},
+      {label:'Inativos',value:users.length-activeCount,icon:'stop',tone:'orange'},{label:'Supervisores',value:supervisors,hint:'autorizam outros operadores',icon:'people',tone:'purple'},
+    ]}/>
+    <DataList label="operadores" noun="operadores" rows={users} busy={pending} rowKey={u=>text(u.id)} empty="Nenhum operador encontrado" hint="Pesquisar por nome, e-mail ou perfil..." find={u=>`${text(u.name)} ${text(u.email)} ${text(profileMap.get(text(u.profile_id))?.name)} ${text(u.branch)}`}
+      buttons={<button type="button" className="lk-main" onClick={()=>{reset();setMessage('');setFormOpen(true);}}><KitIcon name="plus"/>Novo Operador</button>}
+      columns={[
+        {header:'Situação',cell:u=><StatePill tone={u.active===false?'off':'ok'}>{u.active===false?'Inativo':'Ativo'}</StatePill>},
+        {header:'Nome',cell:u=><><b>{text(u.name)}</b><small>{text(u.email)||'—'}</small></>},
+        {header:'Perfil',cell:u=>{const p=profileMap.get(text(u.profile_id));return <><b>{text(p?.name)||'Perfil não encontrado'}</b>{!p?<small>Confira o perfil cadastrado</small>:p.active===false?<small>Perfil inativo</small>:null}</>;}},
+        {header:'Acesso efetivo',cell:u=>effectiveAccess(profileMap.get(text(u.profile_id))).join(' · ')},
+        {header:'Filial',cell:u=>text(u.branch)||'Todas'},
+        {header:'Comissão',align:'right',cell:u=>`${Number(u.commission_percent||0).toLocaleString('pt-BR',{maximumFractionDigits:2})}%`},
+      ]}
+      acts={u=><><ActButton icon="pencil" label={`Editar ${text(u.name)}`} onClick={()=>edit(u)}/><RowMenu label={`Mais ações de ${text(u.name)}`} items={[{label:'Definir PIN',onSelect:()=>quickPin(u)}]}/></>}
+    />
     <section className="operator-admin-card operator-permissions-card"><h3>Alçadas dos perfis</h3><div className="permission-cards">{profiles.map(p=>{const perms=p.permissions;return <article key={text(p.id)}><strong>{text(p.name)}</strong><span>Desconto até {Number(permission(perms,'discount','max_percent')??0)}%</span><span>Acréscimo até {Number(permission(perms,'surcharge','max_percent')??0)}%</span><span>Cancelar venda: {permission(perms,'sale','cancel')===true?'Sim':'Não'}</span><span>Devolver: {permission(perms,'sale','return')===true?'Sim':'Não'}</span><span>Configurar PDV: {permission(perms,'settings','edit')===true?'Sim':'Não'}</span><span>Supervisor: {permission(perms,'supervisor','authorize')===true?'Sim':'Não'}</span></article>})}</div></section>
   </div>;
 }

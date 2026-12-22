@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { DataList, Notice } from './data-list';
+import { KitIcon, KpiCards, RowMenu, StatePill } from './list-kit';
 import { erpStockLocationDelete, erpStockLocationSave } from './stock-location-actions';
 
 type Row=Record<string,unknown>;
@@ -77,48 +79,35 @@ export function StockLocationsWorkspace({locations,branches}:{locations:Row[];br
     else setMessage(`Não foi possível excluir: ${friendlyError(r.error)}`);
   }
 
-  return <div className="erp-stock-location-page">
-    <section className="erp-module-card erp-stock-location-section">
-      <div className="erp-stock-location-head">
-        <div><h2>Estoques cadastrados</h2><p>Cadastre estoques físicos por filial e defina a política de saldo individualmente para cada um.</p></div>
-        <button className="erp-primary erp-stock-new-button" type="button" onClick={()=>{setMessage('');setShowNew(true)}}>+ Novo Estoque</button>
-      </div>
-      {message&&<p className="erp-message">{message}</p>}
-      <div className="erp-stock-location-grid">{rows.map(row=>{
-        const hasOtherActive=rows.some(other=>String(other.id)!==String(row.id)&&String(other.branch_id)===String(row.branch_id)&&other.active!==false);
-        const canDelete=Boolean(row.can_delete)&&(!Boolean(row.is_default)||hasOtherActive);
-        const movementCount=num(row.movement_count);
-        const isBusy=busyId===String(row.id);
-        const negativeAllowed=Boolean(row.allow_negative_stock);
-        return <article className={`erp-stock-location-card ${row.active===false?'disabled':''}`} key={String(row.id)}>
-          <div className="erp-stock-location-copy">
-            <small>{String(row.branch_name??'')}</small>
-            <h3>{String(row.name)}</h3>
-            <p>{Boolean(row.code)?`Código ${String(row.code)}`:'Sem código'} · {movementCount.toLocaleString('pt-BR')} movimentação(ões)</p>
-          </div>
-          <div className="erp-stock-location-badges">
-            {Boolean(row.is_default)&&<span className="erp-pill">Padrão</span>}
-            <span>{num(row.total_quantity).toLocaleString('pt-BR',{maximumFractionDigits:3})} un. líquidas</span>
-          </div>
-          <div className="erp-stock-policy-card">
-            <div>
-              <strong>{negativeAllowed?'Permitir estoque negativo':'Bloquear estoque negativo'}</strong>
-              <small>{negativeAllowed?'Vendas vinculadas a este estoque podem deixar o saldo abaixo de zero.':'Vendas vinculadas a este estoque são bloqueadas quando o saldo for insuficiente.'}</small>
-            </div>
-            <label className="erp-stock-switch" title="Permitir estoque negativo">
-              <input type="checkbox" checked={negativeAllowed} disabled={isBusy||row.active===false} onChange={e=>saveRow(row,{allowNegative:e.target.checked})}/>
-              <span/>
-            </label>
-          </div>
-          <div className="erp-stock-location-actions">
-            {!Boolean(row.is_default)&&row.active!==false&&<button className="erp-ghost" disabled={isBusy} type="button" onClick={()=>saveRow(row,{isDefault:true,active:true})}>Tornar padrão</button>}
-            {!Boolean(row.is_default)&&<button className="erp-ghost" disabled={isBusy} type="button" onClick={()=>saveRow(row,{active:row.active===false})}>{row.active===false?'Ativar':'Desativar'}</button>}
-            {canDelete&&<button className="erp-ghost" disabled={isBusy} type="button" onClick={()=>deleteRow(row)}>Excluir estoque</button>}
-          </div>
-          <div className="erp-stock-location-integrity-note">{!canDelete&&<small>Exclusão protegida para preservar histórico, saldos e integridade das movimentações.</small>}</div>
-        </article>;
-      })}</div>
-    </section>
+  const units=(v:unknown)=>num(v).toLocaleString('pt-BR',{maximumFractionDigits:3});
+  const menuFor=(row:Row)=>{
+    if(busyId===String(row.id))return [];
+    const hasOtherActive=rows.some(other=>String(other.id)!==String(row.id)&&String(other.branch_id)===String(row.branch_id)&&other.active!==false);
+    const items=[];
+    if(!row.is_default&&row.active!==false)items.push({label:'Tornar padrão',onSelect:()=>void saveRow(row,{isDefault:true,active:true})});
+    if(!row.is_default)items.push({label:row.active===false?'Ativar':'Desativar',onSelect:()=>void saveRow(row,{active:row.active===false})});
+    if(Boolean(row.can_delete)&&(!row.is_default||hasOtherActive))items.push({label:'Excluir estoque',danger:true,onSelect:()=>void deleteRow(row)});
+    return items;
+  };
+
+  return <div className="lk">
+    <Notice text={message} onClose={()=>setMessage('')}/>
+    <KpiCards label="Resumo dos estoques" items={[
+      {label:'Estoques',value:rows.length,icon:'layers',tone:'blue'},{label:'Ativos',value:rows.filter(r=>r.active!==false).length,icon:'check',tone:'green'},
+      {label:'Aceitam saldo negativo',value:rows.filter(r=>Boolean(r.allow_negative_stock)).length,icon:'clock',tone:'orange'},{label:'Unidades em estoque',value:units(rows.reduce((sum,r)=>sum+num(r.total_quantity),0)),icon:'box',tone:'purple'},
+    ]}/>
+    <DataList label="estoques" noun="estoques" rows={rows} rowKey={r=>String(r.id)} empty="Nenhum estoque encontrado" hint="Pesquisar por nome, código ou filial..." find={r=>`${String(r.name)} ${String(r.code??'')} ${String(r.branch_name??'')}`}
+      buttons={<button type="button" className="lk-main" onClick={()=>{setMessage('');setShowNew(true)}}><KitIcon name="plus"/>Novo Estoque</button>}
+      columns={[
+        {header:'Situação',cell:r=><StatePill tone={r.active===false?'off':r.is_default?'info':'ok'}>{r.active===false?'Inativo':r.is_default?'Padrão':'Ativo'}</StatePill>},
+        {header:'Estoque',cell:r=><><b>{String(r.name)}</b><small>{r.code?`Código ${String(r.code)}`:'Sem código'}</small></>},
+        {header:'Filial',cell:r=>String(r.branch_name??'—')},
+        {header:'Saldo negativo',cell:r=><label className="lk-check"><input type="checkbox" checked={Boolean(r.allow_negative_stock)} disabled={busyId===String(r.id)||r.active===false} onChange={e=>void saveRow(r,{allowNegative:e.target.checked})}/><span>{r.allow_negative_stock?'Permitido':'Bloqueado'}</span></label>},
+        {header:'Movimentações',align:'right',cell:r=>num(r.movement_count).toLocaleString('pt-BR')},
+        {header:'Unidades',align:'right',cell:r=>units(r.total_quantity)},
+      ]}
+      acts={r=><RowMenu label={`Ações do estoque ${String(r.name)}`} items={menuFor(r)}/>}
+    />
 
     {showNew&&<div className="erp-modal-backdrop erp-stock-modal-backdrop" onMouseDown={()=>!saving&&setShowNew(false)}>
       <div className="erp-modal erp-stock-modal" role="dialog" aria-modal="true" aria-labelledby="erp-new-stock-title" onMouseDown={e=>e.stopPropagation()}>

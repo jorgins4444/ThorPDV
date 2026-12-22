@@ -42,7 +42,7 @@ export type KpiTone = 'blue' | 'green' | 'orange' | 'purple';
 export type KpiItem = { label: string; value: ReactNode; hint?: string; icon: KitIconName; tone: KpiTone };
 
 export function KpiCards({ items, label = 'Resumo' }: { items: KpiItem[]; label?: string }) {
-  return <section className="lk-tiles" aria-label={label}>
+  return <section className={items.length === 4 ? 'lk-tiles' : 'lk-tiles lk-fit'} aria-label={label}>
     {items.map(item => <article key={item.label} className={`lk-tile lk-${item.tone}`}>
       <KitIcon name={item.icon} size={46}/>
       <div><span>{item.label}</span><strong>{item.value}</strong>{item.hint && <small>{item.hint}</small>}</div>

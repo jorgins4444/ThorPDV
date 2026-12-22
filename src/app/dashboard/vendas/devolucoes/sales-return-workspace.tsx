@@ -2,6 +2,8 @@
 
 import { useEffect,useMemo,useState,useTransition } from 'react';
 import { salesReturnDetail,salesReturnsDashboard } from './actions';
+import { DataList, Notice } from '../../[...slug]/data-list';
+import { ActButton, KitIcon, KpiCards, StatePill } from '../../[...slug]/list-kit';
 
 type Row=Record<string,unknown>;
 type Detail={return:Row;items:Row[];voucherMovements:Row[]};
@@ -51,44 +53,36 @@ export function SalesReturnWorkspace(){
   const beneficiary=(row:Row)=>text(row.customer_name)||text(row.guest_name)||text(row.guest_document)||'Pessoa sem cadastro';
   const creditType=(row:Row)=>text(row.credit_type)==='store_credit_voucher'?'Vale Crédito':'Crédito no cliente';
 
-  return <div className="returns-workspace">
-    <section className="returns-kpis">
-      <article><span>Em aberto</span><strong>{num(summary.open)}</strong><small>vales ainda com saldo</small></article>
-      <article><span>Concluídas</span><strong>{num(summary.completed)}</strong><small>crédito concluído / vale utilizado</small></article>
-      <article><span>Total devolvido</span><strong>{money(summary.total_returned)}</strong><small>no período selecionado</small></article>
-      <article><span>Saldo de vales</span><strong>{money(summary.voucher_open_balance)}</strong><small>Vale Crédito ainda disponível</small></article>
-    </section>
-
-    <section className="returns-card returns-filters">
-      <div className="returns-heading"><div><small>VENDAS / DEVOLUÇÕES</small><h2>Controle de devoluções</h2><p>As devoluções feitas no ThorPDV entram automaticamente aqui. Vale Crédito permanece em aberto enquanto possuir saldo.</p></div><button className="returns-primary" disabled={pending} onClick={()=>startTransition(()=>{void load()})}>{pending?'Atualizando...':'Atualizar'}</button></div>
-      <div className="returns-filter-grid">
-        <label><span>De</span><input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label>
-        <label><span>Até</span><input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label>
-        <label><span>Situação</span><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Todas</option><option value="open">Em aberto</option><option value="completed">Concluídas</option><option value="cancelled">Canceladas</option></select></label>
-        <label><span>Filial</span><select value={branchId} onChange={e=>setBranchId(e.target.value)}><option value="">Todas</option>{branches.map(b=><option key={text(b.id)} value={text(b.id)}>{text(b.name)}</option>)}</select></label>
-        <label className="returns-search"><span>Buscar</span><input value={search} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();startTransition(()=>{void load()})}}} placeholder="Venda, vale, cliente, CPF ou operador"/></label>
-        <button className="returns-filter-button" disabled={pending} onClick={()=>startTransition(()=>{void load()})}>Aplicar filtros</button>
-      </div>
-      {message&&<div className="returns-message">{message}</div>}
-    </section>
-
-    <section className="returns-card">
-      <div className="returns-section-head"><div><h2>Devoluções registradas</h2><p>Rastreabilidade da venda, operador, beneficiário, restituição e saldo do Vale Crédito.</p></div><span>{rows.length} registro(s)</span></div>
-      <div className="returns-table-wrap"><table><thead><tr><th>Data</th><th>Venda</th><th>Filial / PDV</th><th>Operador</th><th>Beneficiário</th><th>Restituição</th><th>Valor</th><th>Situação</th><th>Vale Crédito</th><th></th></tr></thead><tbody>
-        {rows.length===0?<tr><td colSpan={10} className="returns-empty">Nenhuma devolução encontrada.</td></tr>:rows.map(row=>{const id=text(row.return_id);const open=text(row.operational_status)==='open';return <tr key={id}>
-          <td><strong>{dt(row.created_at)}</strong></td>
-          <td><strong>#{text(row.sale_number)}</strong><small>{num(row.items_count)} item(ns)</small></td>
-          <td><strong>{text(row.branch)||'—'}</strong><small>{text(row.pos)||'PDV não identificado'}</small></td>
-          <td>{text(row.operator)||'—'}</td>
-          <td><strong>{beneficiary(row)}</strong><small>{text(row.customer_document)||text(row.guest_document)||''}</small></td>
-          <td><span className={`returns-credit-type ${text(row.credit_type)}`}>{creditType(row)}</span></td>
-          <td className="returns-amount">{money(row.total)}</td>
-          <td><span className={`returns-status status-${text(row.operational_status)}`}>{statusLabel[text(row.operational_status)]||text(row.operational_status)}</span></td>
-          <td>{text(row.voucher_number)?<div className="returns-voucher-cell"><b>{text(row.voucher_number)}</b><small>{open?`Saldo ${money(row.voucher_remaining)}`:`Utilizado ${money(row.voucher_used_amount)}`}</small></div>:<span className="returns-muted">—</span>}</td>
-          <td><button className="returns-detail-button" disabled={detailLoading===id} onClick={()=>void openDetail(id)}>{detailLoading===id?'...':'Ver detalhes'}</button></td>
-        </tr>})}
-      </tbody></table></div>
-    </section>
+  const reload=()=>startTransition(()=>{void load()});
+  return <div className="returns-workspace lk">
+    <Notice text={message} onClose={()=>setMessage('')}/>
+    <KpiCards label="Resumo das devoluções" items={[
+      {label:'Total devolvido',value:money(summary.total_returned),hint:'no período selecionado',icon:'coins',tone:'blue'},
+      {label:'Concluídas',value:num(summary.completed),hint:'crédito concluído ou vale utilizado',icon:'check',tone:'green'},
+      {label:'Em aberto',value:num(summary.open),hint:'vales ainda com saldo',icon:'clock',tone:'orange'},
+      {label:'Saldo de vales',value:money(summary.voucher_open_balance),hint:'Vale Crédito disponível',icon:'wallet',tone:'purple'},
+    ]}/>
+    <DataList label="devoluções" noun="devoluções" rows={rows} busy={pending} rowKey={row=>text(row.return_id)} empty="Nenhuma devolução encontrada"
+      hint="Pesquisar venda, vale, cliente, CPF ou operador e Enter" query={search} onQuery={setSearch} onQueryEnter={reload}
+      filters={<>
+        <div className="lk-period"><span>Período:</span><input type="date" aria-label="De" value={start} onChange={e=>setStart(e.target.value)}/><span>até</span><input type="date" aria-label="Até" value={end} onChange={e=>setEnd(e.target.value)}/></div>
+        <label className="lk-pick"><span>Situação:</span><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Todas</option><option value="open">Em aberto</option><option value="completed">Concluídas</option><option value="cancelled">Canceladas</option></select></label>
+        <label className="lk-pick"><span>Filial:</span><select value={branchId} onChange={e=>setBranchId(e.target.value)}><option value="">Todas</option>{branches.map(b=><option key={text(b.id)} value={text(b.id)}>{text(b.name)}</option>)}</select></label>
+      </>}
+      buttons={<button type="button" className="lk-main" disabled={pending} onClick={reload}><KitIcon name="funnel"/>{pending?'Atualizando...':'Aplicar filtros'}</button>}
+      totals={list=>[{label:'Total devolvido',value:money(list.reduce((sum,r)=>sum+num(r.total),0)),tone:'blue'}]}
+      onOpen={row=>void openDetail(text(row.return_id))}
+      columns={[
+        {header:'Situação',cell:row=>{const st=text(row.operational_status);return <StatePill tone={st==='open'?'warn':st==='completed'?'ok':'off'}>{statusLabel[st]||st||'—'}</StatePill>;}},
+        {header:'Data',cell:row=>dt(row.created_at)},
+        {header:'Venda',cell:row=><><b>#{text(row.sale_number)||'—'}</b><small>{num(row.items_count)} item(ns)</small></>},
+        {header:'Beneficiário',cell:row=><><b>{beneficiary(row)}</b><small>{text(row.customer_document)||text(row.guest_document)}</small></>},
+        {header:'Filial / PDV',cell:row=><><b>{text(row.branch)||'—'}</b><small>{text(row.pos)||'PDV não identificado'} · {text(row.operator)||'sem operador'}</small></>},
+        {header:'Restituição',cell:row=><><b>{creditType(row)}</b>{text(row.voucher_number)&&<small>{text(row.voucher_number)} · {text(row.operational_status)==='open'?`saldo ${money(row.voucher_remaining)}`:`utilizado ${money(row.voucher_used_amount)}`}</small>}</>},
+        {header:'Valor',align:'right',cell:row=>money(row.total)},
+      ]}
+      acts={row=><ActButton icon="eye" label="Ver detalhes da devolução" disabled={detailLoading===text(row.return_id)} onClick={()=>void openDetail(text(row.return_id))}/>}
+    />
 
     {detail&&<div className="returns-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setDetail(null)}}><aside className="returns-detail">
       <header><div><small>DEVOLUÇÃO</small><h2>Venda #{text(detail.return.sale_number)}</h2><p>{dt(detail.return.created_at)} · {text(detail.return.branch)} · {text(detail.return.pos)}</p></div><button aria-label="Fechar" onClick={()=>setDetail(null)}>×</button></header>

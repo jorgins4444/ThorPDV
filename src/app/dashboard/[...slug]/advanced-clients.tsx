@@ -16,7 +16,11 @@ import {
   erpSave,
 } from './actions';
 
+import { DataList, Notice } from './data-list';
+import { KitIcon, KpiCards, StatePill, type StateTone } from './list-kit';
+
 type Row = Record<string, unknown>;
+const inventoryStatus: Record<string, [string, StateTone]> = { open: ['Aberto', 'info'], counting: ['Em contagem', 'warn'], closed: ['Fechado', 'ok'], cancelled: ['Cancelado', 'off'] };
 
 const money = (value: unknown) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value ?? 0));
 const datetime = (value: unknown) => value ? new Date(String(value)).toLocaleString('pt-BR') : '—';
@@ -119,7 +123,22 @@ export function InventoryClient({ inventories }: { inventories: Row[] }) {
   async function close(){if(!confirm('Fechar o inventário e aplicar automaticamente todas as diferenças ao estoque?'))return;const r=await erpInventoryClose(selected);if(r.ok){setMessage('Inventário fechado. Diferenças foram lançadas como ajustes de estoque.');location.reload();}else setMessage(`Não foi possível fechar: ${String(r.error??'erro')}`);}
   const itemRows=detail.items??[];
   const pending=itemRows.filter(i=>i.counted_quantity===null).length;
-  return <div className="erp-advanced-grid"><section className="erp-module-card erp-advanced-panel"><h2>Inventários</h2><p>A abertura congela um snapshot esperado. O fechamento aplica apenas as diferenças.</p><button className="erp-primary" onClick={start}>+ Novo inventário</button><label>Inventário<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Selecione...</option>{rows.map(i=><option key={String(i.id)} value={String(i.id)}>#{String(i.code)} — {String(i.status)} — {String(i.branch)}</option>)}</select></label><div className="erp-inventory-summary"><span>Itens: <b>{itemRows.length}</b></span><span>Pendentes: <b>{pending}</b></span><span>Status: <b>{String(detail.inventory?.status??'—')}</b></span></div><Message text={message}/>{selected&&['open','counting'].includes(String(detail.inventory?.status))&&<button className="erp-danger-btn" onClick={close}>Fechar e ajustar estoque</button>}</section><section className="erp-module-card"><div className="erp-table-scroll"><table className="erp-data-table"><thead><tr><th>Código</th><th>Produto</th><th>Esperado</th><th>Contado</th><th>Diferença</th><th></th></tr></thead><tbody>{itemRows.length===0?<tr><td className="erp-empty" colSpan={6}>Selecione ou abra um inventário.</td></tr>:itemRows.map((r,i)=><tr key={String(r.product_id??i)}><td>{String(r.sku??'—')}</td><td>{String(r.product??'')}</td><td>{String(r.expected_quantity??0)}</td><td><input className="erp-inline-input" type="number" step="0.001" value={counts[String(r.product_id)]??''} onChange={e=>setCounts(c=>({...c,[String(r.product_id)]:e.target.value}))}/></td><td>{String(r.difference??0)}</td><td><button className="erp-row-action" onClick={()=>saveCount(String(r.product_id))}>Salvar</button></td></tr>)}</tbody></table></div></section></div>;
+  const status=String(detail.inventory?.status??'');const [statusName,statusTone]=inventoryStatus[status]??['Nenhum aberto','off' as StateTone];
+  const editable=['open','counting'].includes(status);
+  return <div className="lk"><Notice text={message} onClose={()=>setMessage('')}/><KpiCards label="Resumo do inventário" items={[
+    {label:'Itens',value:itemRows.length,icon:'box',tone:'blue'},{label:'Contados',value:itemRows.length-pending,icon:'check',tone:'green'},
+    {label:'Pendentes',value:pending,icon:'clock',tone:'orange'},{label:'Com diferença',value:itemRows.filter(i=>i.counted_quantity!==null&&Number(i.difference??0)!==0).length,icon:'pencil',tone:'purple'},
+  ]}/><DataList key={selected} label="itens do inventário" noun="itens" rows={itemRows} rowKey={(r,i)=>String(r.product_id??i)} empty="Selecione ou abra um inventário" hint="Pesquisar por produto ou código..." find={r=>`${String(r.sku??'')} ${String(r.product??'')}`}
+    filters={<><label className="lk-pick"><span>Inventário:</span><select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Selecione...</option>{rows.map(i=><option key={String(i.id)} value={String(i.id)}>#{String(i.code)} — {inventoryStatus[String(i.status)]?.[0]??String(i.status)} — {String(i.branch)}</option>)}</select></label><StatePill tone={statusTone}>{statusName}</StatePill></>}
+    buttons={<>{selected&&editable&&<button type="button" className="lk-plain" onClick={()=>void close()}>Fechar e ajustar estoque</button>}<button type="button" className="lk-main" onClick={()=>void start()}><KitIcon name="plus"/>Novo Inventário</button></>}
+    columns={[
+      {header:'Situação',cell:r=><StatePill tone={r.counted_quantity===null?'warn':'ok'}>{r.counted_quantity===null?'Pendente':'Contado'}</StatePill>},
+      {header:'Código',cell:r=>String(r.sku??'—')},{header:'Produto',cell:r=><b>{String(r.product??'')}</b>},{header:'Esperado',align:'right',cell:r=>String(r.expected_quantity??0)},
+      {header:'Contado',align:'right',cell:r=><input className="erp-inline-input" aria-label={`Contagem de ${String(r.product??'')}`} disabled={!editable} type="number" step="0.001" value={counts[String(r.product_id)]??''} onChange={e=>setCounts(c=>({...c,[String(r.product_id)]:e.target.value}))} onKeyDown={e=>{if(e.key==='Enter')void saveCount(String(r.product_id));}}/>},
+      {header:'Diferença',align:'right',cell:r=>String(r.difference??0)},
+    ]}
+    acts={r=><button type="button" className="lk-link" disabled={!editable} onClick={()=>void saveCount(String(r.product_id))}>Salvar</button>}
+  /></div>;
 }
 
 export function CashClient({ posRegisters }: { posRegisters: Row[] }) {

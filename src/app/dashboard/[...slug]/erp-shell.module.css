@@ -164,8 +164,30 @@
 
 .logoText { font: inherit; }
 
+.phoneButton { display: none; }
+
 @media (max-width: 760px) {
   .collapseButton { display: none; }
+  .phoneButton {
+    display: block;
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .phoneClosed:global(.erp-module-sidebar) { height: auto !important; min-height: 0 !important; padding-bottom: 6px !important; }
+  .phoneClosed nav,
+  .phoneClosed .searchButton,
+  .phoneClosed :global(.erp-module-branch) { display: none !important; }
 }
 
 @media (min-width: 761px) {

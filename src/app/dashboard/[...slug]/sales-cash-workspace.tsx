@@ -7,6 +7,8 @@ import {
 } from './actions';
 import { erpFiscalCancel } from './fiscal-transmit-actions';
 import { CashConference } from './cash-conference';
+import { DataList, Notice } from './data-list';
+import { ActButton, KitIcon, KpiCards, StatePill, type StateTone } from './list-kit';
 import { CashClosureHistoryPanel } from './cash-closure-history-panel';
 
 type Row=Record<string,unknown>;
@@ -23,6 +25,8 @@ function toRange(date:string,end=false){const d=new Date(`${date}T00:00:00`);if(
 function periodRange(kind:'day'|'month'|'year'){const now=new Date();let first=new Date(now),last=new Date(now);if(kind==='month'){first=new Date(now.getFullYear(),now.getMonth(),1);last=new Date(now.getFullYear(),now.getMonth()+1,0)}if(kind==='year'){first=new Date(now.getFullYear(),0,1);last=new Date(now.getFullYear(),11,31)}return [isoDate(first),isoDate(last)] as const;}
 const operationLabels:Record<string,string>={opening:'Abertura',sale:'Venda',cash_movement:'Movimento'};
 const operationState:Record<string,string>={realized:'Realizada',cancelled:'Cancelada',fiscal_pending:'Pendência fiscal'};
+const stateTone:Record<string,StateTone>={realized:'ok',cancelled:'off',fiscal_pending:'warn'};
+const fiscalLabels:Record<string,string>={authorized:'autorizada',cancelled:'cancelada',rejected:'rejeitada',pending:'pendente',processing:'processando',draft:'rascunho',transmission_error:'falha de envio'};
 const paymentLabels:Record<string,string>={cash:'Dinheiro',pix:'Pix',credit_card:'Cartão de crédito',debit_card:'Cartão de débito',voucher:'Voucher',store_credit:'Crédito da loja',other:'Outros'};
 
 export function SalesCashWorkspace(){
@@ -59,17 +63,41 @@ export function SalesCashWorkspace(){
 
   const openSessions=data.sessions.filter(s=>text(s.status)==='open');
   const negativeOp=(o:Row)=>/Sangria|Despesa|Devolução/.test(text(o.description));
-  return <div className="sales-cash-workspace">
-    <section className="sales-cash-kpis"><article><span>Caixas abertos</span><strong>{num(data.summary.open_cash)}</strong><small>em operação</small></article><article><span>Caixas fechados</span><strong>{num(data.summary.closed_cash)}</strong><small>sessões registradas</small></article><article><span>Vendas no período</span><strong>{money(data.summary.sales_total)}</strong><small>vendas concluídas</small></article><article><span>Operações</span><strong>{data.operations.length}</strong><small>no filtro atual</small></article></section>
-
-    <section className="sales-cash-card filters-card">
-      <div className="sales-cash-tabs"><button className={tab==='operations'?'active':''} onClick={()=>setTab('operations')}>Operações do Caixa</button><button className={tab==='closures'?'active':''} onClick={()=>setTab('closures')}>Fechamentos de Caixa</button></div>
-      <div className="period-shortcuts"><span>Período rápido</span><button onClick={()=>preset('day')}>Hoje</button><button onClick={()=>preset('month')}>Este mês</button><button onClick={()=>preset('year')}>Este ano</button></div>
-      <div className="sales-cash-filters"><label><span>De</span><input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label><span>Até</span><input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label><label><span>Operador</span><select value={operatorId} onChange={e=>setOperatorId(e.target.value)}><option value="">Todos</option>{data.operators.map(o=><option key={text(o.id)} value={text(o.id)}>{text(o.name)}</option>)}</select></label><label><span>Filial</span><select value={branchId} onChange={e=>setBranchId(e.target.value)}><option value="">Todas</option>{data.branches.map(b=><option key={text(b.id)} value={text(b.id)}>{text(b.name)}</option>)}</select></label>{tab==='operations'&&<label><span>Situação</span><select value={operationFilter} onChange={e=>setOperationFilter(e.target.value)}><option value="">Todas</option><option value="realized">Realizadas</option><option value="cancelled">Canceladas</option><option value="fiscal_pending">Pendências fiscais</option></select></label>}<button className="sales-cash-filter-button" disabled={pending} onClick={applyFilters}>{pending?'Atualizando...':'Aplicar filtros'}</button></div>
-      {message&&<div className="sales-cash-message">{message}</div>}
+  const filterControls=<>
+    <div className="lk-period"><span>Período:</span><input type="date" aria-label="De" value={start} onChange={e=>setStart(e.target.value)}/><span>até</span><input type="date" aria-label="Até" value={end} onChange={e=>setEnd(e.target.value)}/></div>
+    <label className="lk-pick"><span>Operador:</span><select value={operatorId} onChange={e=>setOperatorId(e.target.value)}><option value="">Todos</option>{data.operators.map(o=><option key={text(o.id)} value={text(o.id)}>{text(o.name)}</option>)}</select></label>
+    <label className="lk-pick"><span>Filial:</span><select value={branchId} onChange={e=>setBranchId(e.target.value)}><option value="">Todas</option>{data.branches.map(b=><option key={text(b.id)} value={text(b.id)}>{text(b.name)}</option>)}</select></label>
+    {tab==='operations'&&<label className="lk-pick"><span>Situação:</span><select value={operationFilter} onChange={e=>setOperationFilter(e.target.value)}><option value="">Todas</option><option value="realized">Realizadas</option><option value="cancelled">Canceladas</option><option value="fiscal_pending">Pendências fiscais</option></select></label>}
+    <button type="button" className="lk-main" disabled={pending} onClick={applyFilters}><KitIcon name="funnel"/>{pending?'Atualizando...':'Aplicar filtros'}</button>
+  </>;
+  return <div className="sales-cash-workspace lk">
+    <Notice text={message} onClose={()=>setMessage('')}/>
+    <KpiCards label="Resumo do caixa" items={[
+      {label:'Vendas no período',value:money(data.summary.sales_total),hint:'vendas concluídas',icon:'coins',tone:'blue'},
+      {label:'Caixas abertos',value:num(data.summary.open_cash),hint:'em operação',icon:'wallet',tone:'green'},
+      {label:'Caixas fechados',value:num(data.summary.closed_cash),hint:'sessões registradas',icon:'check',tone:'orange'},
+      {label:'Operações',value:data.operations.length,hint:'no filtro atual',icon:'layers',tone:'purple'},
+    ]}/>
+    <section className="lk-bar" aria-label="Visão e período">
+      <div className="lk-seg"><button type="button" aria-pressed={tab==='operations'} onClick={()=>setTab('operations')}>Operações do Caixa</button><button type="button" aria-pressed={tab==='closures'} onClick={()=>setTab('closures')}>Fechamentos de Caixa</button></div>
+      <div className="lk-end"><button type="button" className="lk-plain" onClick={()=>preset('day')}>Hoje</button><button type="button" className="lk-plain" onClick={()=>preset('month')}>Este mês</button><button type="button" className="lk-plain" onClick={()=>preset('year')}>Este ano</button></div>
     </section>
 
-    {tab==='operations'?<section className="sales-cash-card"><div className="sales-cash-section-head"><div><h2>Operações realizadas no caixa</h2><p>Aberturas, vendas, suprimentos, sangrias, despesas e devoluções. Fechamentos ficam na aba própria.</p></div><span>{data.operations.length} operação(ões)</span></div><div className="sales-cash-table-wrap"><table><thead><tr><th>Data / hora</th><th>Tipo</th><th>PDV / Filial</th><th>Operador</th><th>Operação</th><th>Documento</th><th className="right">Valor</th><th>Situação</th><th></th></tr></thead><tbody>{data.operations.length===0?<tr><td colSpan={9} className="sales-cash-empty">Nenhuma operação encontrada.</td></tr>:data.operations.map((o,i)=><tr key={text(o.op_key)||String(i)} className={o.sale_id?'sale-operation-row':''} onDoubleClick={()=>o.sale_id&&void openSale(text(o.sale_id))}><td>{dt(o.occurred_at)}</td><td><span className={`op-type ${text(o.op_type)}`}>{operationLabels[text(o.op_type)]||text(o.op_type)}</span></td><td><strong>{text(o.pos)}</strong><small>{text(o.branch)}</small></td><td>{text(o.operator)||'—'}</td><td>{text(o.description)}</td><td>{o.sale_id?(o.document_type==='nfce'?<span className={`fiscal-chip ${text(o.fiscal_status)}`}>NFC-e · {text(o.fiscal_status)||'pendente'}</span>:<span className="fiscal-chip pre">Pré-venda</span>):'—'}</td><td className={`right amount ${negativeOp(o)?'negative':''}`}>{negativeOp(o)?'− ':''}{money(o.amount)}</td><td><span className={`op-status state-${text(o.operation_state)}`}>{operationState[text(o.operation_state)]||text(o.operation_state)||'—'}</span></td><td>{o.sale_id?<button className="sale-detail-button" onClick={()=>void openSale(text(o.sale_id))}>{detailLoading?'...':'Ver detalhes'}</button>:null}</td></tr>)}</tbody></table></div></section>:<>
+    {tab==='operations'?<DataList label="operações do caixa" noun="operações" rows={data.operations} busy={pending} rowKey={(o,i)=>text(o.op_key)||String(i)} filters={filterControls} empty="Nenhuma operação encontrada"
+      hint="Pesquisar por operador, PDV ou descrição..." find={o=>`${text(o.operator)} ${text(o.pos)} ${text(o.branch)} ${text(o.description)}`}
+      onOpen={o=>{if(o.sale_id)void openSale(text(o.sale_id))}}
+      columns={[
+        {header:'Situação',cell:o=><StatePill tone={stateTone[text(o.operation_state)]??'info'}>{operationState[text(o.operation_state)]||text(o.operation_state)||'—'}</StatePill>},
+        {header:'Data / hora',cell:o=>dt(o.occurred_at)},
+        {header:'Operação',cell:o=><><b>{operationLabels[text(o.op_type)]||text(o.op_type)}</b><span>{text(o.description)}</span></>},
+        {header:'PDV / Filial',cell:o=><><b>{text(o.pos)||'—'}</b><small>{text(o.branch)}</small></>},
+        {header:'Operador',cell:o=>text(o.operator)||'—'},
+        {header:'Documento',cell:o=>o.sale_id?(o.document_type==='nfce'?`NFC-e ${fiscalLabels[text(o.fiscal_status)]||text(o.fiscal_status)||'pendente'}`:'Pré-venda'):'—'},
+        {header:'Valor',align:'right',cell:o=><span className={negativeOp(o)?'lk-minus':undefined}>{negativeOp(o)?'− ':''}{money(o.amount)}</span>},
+      ]}
+      acts={o=>o.sale_id?<ActButton icon="eye" label="Ver detalhes da venda" disabled={detailLoading} onClick={()=>void openSale(text(o.sale_id))}/>:<span>—</span>}
+    />:<>
+      <section className="lk-bar" aria-label="Filtros dos fechamentos">{filterControls}</section>
       <section className="sales-cash-card"><div className="sales-cash-section-head"><div><h2>Caixas abertos</h2><p>Confira o esperado e feche pelo Gestão quando necessário.</p></div><span>{openSessions.length} aberto(s)</span></div>{openSessions.length===0?<div className="sales-cash-empty">Nenhum caixa aberto.</div>:<div className="sales-cash-open-grid">{openSessions.map(s=><article key={text(s.id)}><div className="cash-session-title"><div><strong>{text(s.pos)||'PDV'}</strong><small>{text(s.branch)}</small></div><span className="cash-state open">ABERTO</span></div><dl><div><dt>Operador</dt><dd>{text(s.operator)||'Não identificado'}</dd></div><div><dt>Aberto em</dt><dd>{dt(s.opened_at)}</dd></div><div><dt>Fundo</dt><dd>{money(s.opening_amount)}</dd></div><div><dt>Vendas</dt><dd>{num(s.sales_count)} · {money(s.sales_total)}</dd></div><div><dt>Dinheiro</dt><dd>{money(s.cash_received)}</dd></div><div><dt>Esperado</dt><dd><strong>{money(s.expected_cash)}</strong></dd></div></dl><button className="cash-close-management" onClick={()=>openClose(s)}>Fechar pelo Gestão</button></article>)}</div>}</section>
       <CashClosureHistoryPanel rows={closures} onReload={load} onMessage={setMessage}/>
     </>}

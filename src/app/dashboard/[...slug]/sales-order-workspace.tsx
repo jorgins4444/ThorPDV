@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
 import { orderCustomerSearch, orderProductSearch } from './order-search-actions';
 import { SearchPick, type Option } from './search-pick';
+import { DataList, FormCard, Notice } from './data-list';
+import { ActButton, KitIcon, KpiCards, RowMenu, StatePill } from './list-kit';
 import { salesOrderCancel, salesOrderDetail, salesOrderList, salesOrderSave } from './sales-order-actions';
 
 type Row=Record<string,unknown>;
@@ -30,6 +32,8 @@ export function SalesOrderWorkspace({initialOrders,sellers,salesOptions}:{initia
 
   const [orders,setOrders]=useState(initialOrders);
   const [editing,setEditing]=useState('');
+  const [formOpen,setFormOpen]=useState(false);
+  const [status,setStatus]=useState('');
   const [customer,setCustomer]=useState<{id:string;title:string;detail?:string}|null>(null);
   const [seller,setSeller]=useState('');
   const [product,setProduct]=useState<Option|null>(null);
@@ -81,20 +85,24 @@ export function SalesOrderWorkspace({initialOrders,sellers,salesOptions}:{initia
       items:cart.map(i=>({product_id:i.product_id,quantity:i.quantity,discount:i.discount}))
     });
     setSaving(false);
-    if(r.ok){newOrder();setMessage(`Pedido nº ${s(r.number)} salvo por ${money(r.total)}. Ele já pode ser sincronizado e buscado no ThorPDV.`);await refresh('');}
+    if(r.ok){newOrder();setFormOpen(false);setMessage(`Pedido nº ${s(r.number)} salvo por ${money(r.total)}. Ele já pode ser sincronizado e buscado no ThorPDV.`);await refresh('');}
     else setMessage(`Não foi possível salvar: ${s(r.error||'erro')}`);
   }
 
   async function loadOrder(id:string){
     const r=await salesOrderDetail(id);if(!r.ok||!r.order){setMessage(s(r.error||'Pedido não encontrado.'));return;}
-    const o=r.order;setEditing(s(o.id));setCustomer(o.customer_id?{id:s(o.customer_id),title:s(o.customer_name)||s(orders.find(x=>s(x.id)===id)?.customer_name)||'Cliente do pedido',detail:s(o.customer_document)}:null);setSeller(s(o.seller_user_id));setCondition(s(o.payment_condition)==='term'?'term':'immediate');setPaymentMethod(s(o.payment_method)||s(defaultMethod?.code||''));setTermId(s(o.payment_term_id));setCardBrand(s(o.card_brand_code)||s(defaultBrand?.code||''));setCardAcquirer(s(o.card_acquirer_cnpj)||s(defaultAcquirer?.cnpj||''));setCardInstallments(Math.max(n(o.card_installments)||n(defaultCreditInstallment?.installments),1));setDiscount(n(o.discount));setSurcharge(n(o.surcharge));setNotes(s(o.notes));setCart((Array.isArray(o.items)?o.items:[]).map(x=>{const i=x as Row;return{product_id:s(i.product_id),product_code:s(i.product_code),sku:s(i.sku),name:s(i.name),unit:s(i.unit||'UN'),quantity:n(i.quantity),unit_price:n(i.unit_price),discount:n(i.discount)}}));setMessage(`Editando pedido nº ${s(o.number)}.`);window.scrollTo({top:0,behavior:'smooth'});
+    const o=r.order;setMessage('');setFormOpen(true);setEditing(s(o.id));setCustomer(o.customer_id?{id:s(o.customer_id),title:s(o.customer_name)||s(orders.find(x=>s(x.id)===id)?.customer_name)||'Cliente do pedido',detail:s(o.customer_document)}:null);setSeller(s(o.seller_user_id));setCondition(s(o.payment_condition)==='term'?'term':'immediate');setPaymentMethod(s(o.payment_method)||s(defaultMethod?.code||''));setTermId(s(o.payment_term_id));setCardBrand(s(o.card_brand_code)||s(defaultBrand?.code||''));setCardAcquirer(s(o.card_acquirer_cnpj)||s(defaultAcquirer?.cnpj||''));setCardInstallments(Math.max(n(o.card_installments)||n(defaultCreditInstallment?.installments),1));setDiscount(n(o.discount));setSurcharge(n(o.surcharge));setNotes(s(o.notes));setCart((Array.isArray(o.items)?o.items:[]).map(x=>{const i=x as Row;return{product_id:s(i.product_id),product_code:s(i.product_code),sku:s(i.sku),name:s(i.name),unit:s(i.unit||'UN'),quantity:n(i.quantity),unit_price:n(i.unit_price),discount:n(i.discount)}}));setMessage(`Editando pedido nº ${s(o.number)}.`);window.scrollTo({top:0,behavior:'smooth'});
   }
   async function cancel(id:string){const r=await salesOrderCancel(id);if(r.ok){setMessage('Pedido cancelado.');if(editing===id)newOrder();await refresh();}else setMessage(s(r.error||'Não foi possível cancelar.'));}
 
   function negotiationLabel(o:Row){if(s(o.payment_condition)==='term')return `${s(o.term_method)==='boleto'?'Boleto':'Crediário'} · ${s(o.installments||1)}x`;const method=s(o.payment_method);if(method==='credit_card')return `${methodNames[method]||'Cartão de crédito'} · ${n(o.card_installments)||1}x`;return methodNames[method]||'À vista';}
 
-  return <div className="erp-so-shell">
-    <section className="erp-module-card erp-so-form"><div className="erp-so-head"><div><small>{editing?'EDIÇÃO':'NOVO PEDIDO'}</small><h2>{editing?'Editar pedido de venda':'Pedido de venda'}</h2><p>O pedido registra a negociação sem movimentar estoque ou financeiro. As formas e condições disponíveis vêm de Administrativo → Configurações → Opções de Vendas.</p></div><button className="erp-ghost" onClick={newOrder}>Limpar / Novo</button></div>
+  const listed=orders.filter(o=>!status||s(o.status)===status);
+  const sumOf=(st:string)=>orders.filter(o=>s(o.status)===st).reduce((a,o)=>a+n(o.total),0);
+  const countOf=(st:string)=>`${orders.filter(o=>s(o.status)===st).length} pedido(s)`;
+
+  if(formOpen)return <div className="lk erp-so-shell">
+    <FormCard title={editing?'Editar pedido de venda':'Novo pedido de venda'} hint="O pedido registra a negociação sem movimentar estoque ou financeiro. As formas de pagamento vêm de Configurações → Opções de Vendas." onClose={()=>{newOrder();setFormOpen(false);}}>
       <div className="erp-so-grid"><SearchPick label="Cliente obrigatório" placeholder="Digite o nome, CPF/CNPJ ou telefone" picked={customer} search={orderCustomerSearch} toOption={customerOption} onPick={o=>{setCustomer({id:o.id,title:o.title,detail:o.detail});setMessage('');}} onClear={()=>setCustomer(null)}/><label>Vendedor (opcional)<select value={seller} onChange={e=>setSeller(e.target.value)}><option value="">Sem vendedor identificado</option>{sellers.map(x=><option key={s(x.id)} value={s(x.id)}>{s(x.name)}</option>)}</select></label></div>
       <div className="erp-so-add"><SearchPick label="Produto" placeholder="Digite o nome ou o código" picked={product} search={orderProductSearch} toOption={productOption} onPick={o=>{setProduct(o);setMessage('');qtyRef.current?.focus();qtyRef.current?.select();}} onClear={()=>setProduct(null)}/><label>Qtd.<input ref={qtyRef} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addItem();}}} type="number" min="0.001" step="0.001" value={qty} onChange={e=>setQty(n(e.target.value))}/></label><label>Desc. item<input type="number" min="0" step="0.01" value={itemDiscount} onChange={e=>setItemDiscount(n(e.target.value))}/></label><button className="erp-primary" onClick={addItem} disabled={!product}>Adicionar</button></div>
       <div className="erp-table-scroll"><table className="erp-data-table"><thead><tr><th>Cód.</th><th>Referência</th><th>Produto</th><th>Qtd./UN</th><th>Unitário</th><th>Desconto</th><th>Total</th><th></th></tr></thead><tbody>{cart.length?cart.map((i,idx)=><tr key={`${i.product_id}-${idx}`}><td>{i.product_code||'—'}</td><td>{i.sku||'—'}</td><td>{i.name}</td><td>{i.quantity} {i.unit}</td><td>{money(i.unit_price)}</td><td>{money(i.discount)}</td><td><strong>{money(i.quantity*i.unit_price-i.discount)}</strong></td><td><button className="erp-row-action" onClick={()=>setCart(c=>c.filter((_,x)=>x!==idx))}>Remover</button></td></tr>):<tr><td colSpan={8} className="erp-empty">Adicione os produtos desejados pelo cliente.</td></tr>}</tbody></table></div>
@@ -110,9 +118,33 @@ export function SalesOrderWorkspace({initialOrders,sellers,salesOptions}:{initia
           </>}
         </div>
       </div>
-      <label className="erp-so-notes">Observações<textarea rows={3} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Observações comerciais, entrega, negociação..."></textarea></label><div className="erp-so-actions"><button className="erp-primary" onClick={save} disabled={saving||!customer||!cart.length}>{saving?'Salvando...':editing?'Atualizar pedido':'Salvar pedido de venda'}</button></div>{message&&<p className="erp-message">{message}</p>}
-    </section>
+      <label className="erp-so-notes">Observações<textarea rows={3} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Observações comerciais, entrega, negociação..."></textarea></label><div className="erp-so-actions"><button className="erp-primary" onClick={save} disabled={saving||!customer||!cart.length}>{saving?'Salvando...':editing?'Atualizar pedido':'Salvar pedido de venda'}</button><button type="button" className="erp-ghost" onClick={newOrder}>Limpar</button></div>{message&&<p className="erp-message">{message}</p>}
+    </FormCard>
+  </div>;
 
-    <section className="erp-module-card erp-so-list"><div className="erp-so-head"><div><small>PEDIDOS</small><h2>Pedidos de venda</h2></div><div className="erp-so-search"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Número ou cliente"/><button className="erp-ghost" onClick={()=>refresh()}>Buscar</button></div></div><div className="erp-table-scroll"><table className="erp-data-table"><thead><tr><th>Nº</th><th>Cliente</th><th>Vendedor</th><th>Negociação</th><th>Itens</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>{orders.length?orders.map(o=><tr key={s(o.id)}><td><strong>#{s(o.number)}</strong></td><td>{s(o.customer_name)}</td><td>{s(o.seller_name)||'—'}</td><td>{negotiationLabel(o)}</td><td>{s(o.item_count)}</td><td>{money(o.total)}</td><td><span className={`erp-so-status ${s(o.status)}`}>{s(o.status)==='open'?'Aberto':s(o.status)==='converted'?'Convertido':'Cancelado'}</span></td><td><div className="erp-so-row-actions"><button onClick={()=>loadOrder(s(o.id))} disabled={s(o.status)!=='open'}>Editar</button><button onClick={()=>cancel(s(o.id))} disabled={s(o.status)!=='open'}>Cancelar</button></div></td></tr>):<tr><td colSpan={8} className="erp-empty">Nenhum pedido de venda encontrado.</td></tr>}</tbody></table></div></section>
+  return <div className="lk erp-so-shell">
+    <Notice text={message} onClose={()=>setMessage('')}/>
+    <KpiCards label="Resumo dos pedidos" items={[
+      {label:'Total em pedidos',value:money(sumOf('open')+sumOf('converted')),hint:`${orders.length} na lista`,icon:'coins',tone:'blue'},
+      {label:'Convertidos em venda',value:money(sumOf('converted')),hint:countOf('converted'),icon:'check',tone:'green'},
+      {label:'Em aberto',value:money(sumOf('open')),hint:countOf('open'),icon:'clock',tone:'orange'},
+      {label:'Cancelados',value:money(sumOf('cancelled')),hint:countOf('cancelled'),icon:'stop',tone:'purple'},
+    ]}/>
+    <DataList label="pedidos de venda" noun="pedidos" rows={listed} rowKey={o=>s(o.id)} empty="Nenhum pedido de venda encontrado"
+      hint="Pesquisar por número ou cliente e Enter" query={search} onQuery={setSearch} onQueryEnter={()=>void refresh()}
+      filters={<label className="lk-pick"><span>Situação:</span><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Todas</option><option value="open">Abertos</option><option value="converted">Convertidos</option><option value="cancelled">Cancelados</option></select></label>}
+      buttons={<><button type="button" className="lk-plain" onClick={()=>void refresh()}><KitIcon name="refresh"/>Atualizar</button><button type="button" className="lk-main" onClick={()=>{newOrder();setFormOpen(true);}}><KitIcon name="plus"/>Novo Pedido</button></>}
+      totals={list=>[{label:'Total',value:money(list.filter(o=>s(o.status)!=='cancelled').reduce((a,o)=>a+n(o.total),0)),tone:'blue'}]}
+      columns={[
+        {header:'Situação',cell:o=><StatePill tone={s(o.status)==='open'?'info':s(o.status)==='converted'?'ok':'off'}>{s(o.status)==='open'?'Aberto':s(o.status)==='converted'?'Convertido':'Cancelado'}</StatePill>},
+        {header:'Nº',cell:o=><b>#{s(o.number)}</b>},
+        {header:'Cliente',cell:o=><b>{s(o.customer_name)||'—'}</b>},
+        {header:'Vendedor',cell:o=>s(o.seller_name)||'—'},
+        {header:'Negociação',cell:o=>negotiationLabel(o)},
+        {header:'Itens',align:'right',cell:o=>s(o.item_count)||'0'},
+        {header:'Total',align:'right',cell:o=>money(o.total)},
+      ]}
+      acts={o=><><ActButton icon="pencil" label={`Editar pedido ${s(o.number)}`} disabled={s(o.status)!=='open'} onClick={()=>void loadOrder(s(o.id))}/><RowMenu label={`Mais ações do pedido ${s(o.number)}`} items={s(o.status)==='open'?[{label:'Cancelar pedido',danger:true,onSelect:()=>void cancel(s(o.id))}]:[]}/></>}
+    />
   </div>;
 }

@@ -1,23 +1,15 @@
 'use client';
 
 import { FormEvent, useMemo, useState } from 'react';
-import { Button, Card, DataTable, Field, FormGrid, Message, StatusBadge, type Column } from '@/components/ui';
+import { useRouter } from 'next/navigation';
+import { Button, Field, FormGrid } from '@/components/ui';
 import { formatDateTime, formatMoney, formatText, toNumber } from '@/lib/format';
 import { erpSave } from './actions';
+import { DataList, FormCard, Notice } from './data-list';
+import { KitIcon, KpiCards } from './list-kit';
+import { MovementPill, stockUnits } from './stock-movement';
 
 type Row = Record<string, unknown>;
-
-const historyColumns: Column<Row>[] = [
-  { key: 'created_at', header: 'Data', render: r => formatDateTime(r.created_at) },
-  { key: 'product', header: 'Produto', render: r => String(r.product ?? '') },
-  { key: 'product_code', header: 'Código', render: r => String(r.product_code ?? r.sku ?? '—') },
-  { key: 'movement_type', header: 'Tipo', render: r => <StatusBadge>{String(r.movement_type)}</StatusBadge> },
-  { key: 'quantity', header: 'Quantidade', render: r => String(r.quantity ?? 0) },
-  { key: 'unit_cost', header: 'Custo', render: r => (r.unit_cost ? formatMoney(r.unit_cost) : '—') },
-  { key: 'stock_location', header: 'Local Estoque', render: r => String(r.stock_location ?? 'Matriz') },
-  { key: 'branch', header: 'Filial', render: r => String(r.branch ?? '') },
-  { key: 'notes', header: 'Observação', render: r => formatText(r.notes) },
-];
 
 export function StockWorkspace({ products, history, locations = [], balances = [], mode = 'all' }: { products: Row[]; history: Row[]; locations?: Row[]; balances?: Row[]; mode?: 'all' | 'adjustment' }) {
   const defaultLocation = String(locations.find(l => l.is_default && l.active !== false)?.id ?? locations.find(l => l.active !== false)?.id ?? '');
@@ -29,6 +21,8 @@ export function StockWorkspace({ products, history, locations = [], balances = [
   const [notes, setNotes] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const router = useRouter();
 
   const rows = mode === 'adjustment' ? history.filter(r => r.movement_type === 'adjustment') : history;
   const localBalances = useMemo(() => new Map(balances.filter(b => !locationId || String(b.stock_location_id) === locationId).map(b => [String(b.product_id), toNumber(b.available)])), [balances, locationId]);
@@ -39,15 +33,22 @@ export function StockWorkspace({ products, history, locations = [], balances = [
     setSaving(true);
     const r = await erpSave('stock', { product_id: product, stock_location_id: locationId || null, movement_type: mode === 'adjustment' ? 'adjustment' : type, quantity: qty, unit_cost: cost || null, notes });
     setSaving(false);
-    if (r.ok) { setMessage('Movimentação registrada e saldo do local atualizado.'); window.location.reload(); }
+    if (r.ok) { setMessage('Movimentação registrada e saldo do local atualizado.'); setFormOpen(false); setProduct(''); setQty(1); setCost(0); setNotes(''); router.refresh(); }
     else setMessage(`Não foi possível registrar: ${String(r.error ?? 'erro')}`);
   }
 
+  const how = (...kinds: string[]) => rows.filter(r => kinds.includes(String(r.movement_type))).length;
+
   return (
-    <Card
-      title={mode === 'adjustment' ? 'Ajuste de estoque' : 'Movimentações de estoque'}
-      description="Entradas, saídas, perdas e ajustes atualizam o saldo da filial e também o Local de Estoque selecionado."
-    >
+    <div className="lk">
+      <Notice text={message} onClose={() => setMessage('')}/>
+      <KpiCards label="Resumo das movimentações" items={[
+        { label: 'Movimentações', value: rows.length, icon: 'layers', tone: 'blue' },
+        { label: 'Entradas', value: how('in', 'purchase', 'transfer_in', 'return'), icon: 'plus', tone: 'green' },
+        { label: 'Saídas e perdas', value: how('out', 'sale', 'loss', 'transfer_out'), icon: 'box', tone: 'orange' },
+        { label: 'Ajustes', value: how('adjustment'), icon: 'pencil', tone: 'purple' },
+      ]}/>
+      {formOpen && <FormCard title={mode === 'adjustment' ? 'Novo ajuste de estoque' : 'Nova movimentação'} hint="Entradas, saídas, perdas e ajustes atualizam o saldo da filial e do Local de Estoque selecionado." onClose={() => setFormOpen(false)}>
       <FormGrid padded onSubmit={submit}>
         {activeLocations.length > 0 && (
           <Field label="Local de Estoque">
@@ -83,8 +84,19 @@ export function StockWorkspace({ products, history, locations = [], balances = [
         </Field>
         <Button type="submit" loading={saving}>Registrar movimentação</Button>
       </FormGrid>
-      <Message>{message}</Message>
-      <DataTable columns={historyColumns} rows={rows} rowKey={(r, i) => String(r.id ?? i)} emptyMessage="Nenhuma movimentação registrada." />
-    </Card>
+      </FormCard>}
+      <DataList label="movimentações" noun="movimentações" rows={rows} rowKey={(r, i) => String(r.id ?? i)} empty="Nenhuma movimentação encontrada" hint="Pesquisar por produto, código, local ou observação..." find={r => `${String(r.product ?? '')} ${String(r.product_code ?? '')} ${String(r.sku ?? '')} ${String(r.stock_location ?? '')} ${String(r.notes ?? '')}`}
+        buttons={!formOpen && <button type="button" className="lk-main" onClick={() => { setMessage(''); setFormOpen(true); }}><KitIcon name="plus"/>{mode === 'adjustment' ? 'Novo Ajuste' : 'Nova Movimentação'}</button>}
+        columns={[
+          { header: 'Tipo', cell: r => <MovementPill type={r.movement_type}/> },
+          { header: 'Data', cell: r => formatDateTime(r.created_at) },
+          { header: 'Produto', cell: r => <><b>{String(r.product ?? '—')}</b><small>Cód. {String(r.product_code ?? r.sku ?? '—')}</small></> },
+          { header: 'Local / Filial', cell: r => <><b>{String(r.stock_location ?? 'Matriz')}</b><small>{String(r.branch ?? '')}</small></> },
+          { header: 'Observação', cell: r => formatText(r.notes) },
+          { header: 'Custo', align: 'right', cell: r => (r.unit_cost ? formatMoney(r.unit_cost) : '—') },
+          { header: 'Quantidade', align: 'right', cell: r => stockUnits(r.quantity) },
+        ]}
+      />
+    </div>
   );
 }
