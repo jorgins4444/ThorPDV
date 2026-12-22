@@ -25,7 +25,22 @@ export async function erpProductionOrderCancel(orderId:string){const token=await
 export async function erpProductionOrderStatus(orderId:string,status:string){const token=await getSessionToken();return rpc('erp_production_order_status',{p_token:token,p_order:orderId,p_status:status});}
 export async function erpProductionMarkPrinted(orderId:string,ok:boolean,error?:string){const token=await getSessionToken();return rpc('erp_production_mark_printed',{p_token:token,p_order:orderId,p_ok:ok,p_error:error||null});}
 export async function erpSaleCatalog(priceTableId?:string){const token=await getSessionToken();const result=await rpc('erp_sale_catalog',{p_token:token,p_price_table_id:priceTableId||null});return {ok:Boolean(result.ok),error:result.error,price_table_id:result.price_table_id,data:Array.isArray(result.data)?result.data:[]};}
-export async function erpCreateSale(payload:Record<string,unknown>){const token=await getSessionToken();return rpc('erp_create_sale',{p_token:token,p_payload:payload});}
+/** A função ainda não existe no banco: a migração 20261224100000 não foi aplicada. */
+const missingFunction=(r:RpcResult)=>!r.ok&&/could not find the function/i.test(String(r.error??''));
+export async function erpCreateSale(payload:Record<string,unknown>){
+  const token=await getSessionToken();
+  const args={p_token:token,p_payload:payload};
+  const result=await rpc('erp_create_sale_v2',args);
+  if(!missingFunction(result))return result;
+  // Sem a migração, vende normalmente, mas nunca descarta em silêncio o CPF pedido na nota.
+  if(payload.consumer_document)return {ok:false,error:'sale_migration_pending'} as RpcResult;
+  return rpc('erp_create_sale',args);
+}
+export async function erpUserCashMovement(type:'supply'|'withdrawal',amount:number,reason:string,requestId:string){
+  const token=await getSessionToken();
+  const result=await rpc('erp_user_cash_movement',{p_token:token,p_type:type,p_amount:amount,p_reason:reason,p_request_id:requestId});
+  return missingFunction(result)?{ok:false,error:'sale_migration_pending'} as RpcResult:result;
+}
 export async function erpPriceTableDetail(tableId:string){const token=await getSessionToken();return rpc('erp_price_table_detail',{p_token:token,p_table_id:tableId});}
 export async function erpPriceTableSetItem(tableId:string,productId:string,price:number){const token=await getSessionToken();return rpc('erp_price_table_set_item',{p_token:token,p_table_id:tableId,p_product_id:productId,p_price:price});}
 export async function erpPriceTableCopy(sourceId:string,name:string){const token=await getSessionToken();return rpc('erp_price_table_copy',{p_token:token,p_source_id:sourceId,p_name:name});}

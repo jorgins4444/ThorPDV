@@ -14,6 +14,7 @@
   --sale-border: #e6edf0;
   --sale-shadow: 0 10px 30px rgba(20, 60, 40, 0.07), 0 1px 2px rgba(20, 60, 40, 0.05);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   padding: 4px 0 18px;
   color: var(--sale-ink);
@@ -1406,3 +1407,220 @@
 .studio:is(#saleStudio, .studio) .subNote { font-size: 12px !important; }
 .studio:is(#saleStudio, .studio) .payList li small,
 .studio:is(#saleStudio, .studio) .payTotals small { font-size: 12px !important; }
+
+/* Total e desconto: a fonte acompanha o tamanho do valor, que nunca é cortado. */
+.totals { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); }
+.discountCard > span:nth-child(2),
+.totalCard > span:nth-child(2) { container-type: inline-size; }
+.totalCard strong {
+  display: block;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+  font-size: min(38px, calc(100cqw / (var(--len, 9) * 0.64)));
+}
+.discountCard b { white-space: nowrap; font-size: min(22px, calc(100cqw / (var(--len, 9) * 0.64))); }
+
+/* Indicadores do dia: o selo desce de linha em vez de invadir o vizinho. */
+.stats b { flex-wrap: wrap; }
+.stats b em { white-space: nowrap; }
+
+/* Cliente: busca por nome ou CPF */
+.cust {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 84px;
+  min-width: 0;
+  padding: 0 16px 0 20px;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: var(--sale-shadow);
+  box-sizing: border-box;
+}
+.cust:focus-within { box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.3), var(--sale-shadow); }
+.custInline {
+  flex-wrap: wrap;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 1px solid #d7dee2;
+  border-radius: 14px;
+  box-shadow: none;
+}
+.custText { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.custText b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; }
+.studio:is(#saleStudio, .studio) .custText small {
+  font-size: 13px !important;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #2a2838;
+}
+.custText em { font-style: normal; font-size: 12px; color: #6b6880; }
+.studio:is(#saleStudio, .studio) .custText input {
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 26px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #17152a !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+}
+.studio:is(#saleStudio, .studio) .custClear {
+  width: 32px !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: #f1f4f3 !important;
+  color: #334155 !important;
+  font-size: 20px !important;
+  line-height: 1 !important;
+  cursor: pointer;
+  flex: none;
+}
+.custPop {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 8px);
+  right: 0;
+  width: max(100%, 320px);
+  max-width: calc(100vw - 32px);
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid #dfe6e3;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(15, 23, 20, 0.22);
+  box-sizing: border-box;
+}
+.custInline .custPop { position: static; width: 100%; max-width: none; padding: 10px 0 0; border: 0; border-top: 1px solid #eef1f0; border-radius: 0; box-shadow: none; }
+.studio:is(#saleStudio, .studio) .custPop p { margin: 0; font-size: 13px !important; line-height: 1.45; color: #4b5563; }
+.studio:is(#saleStudio, .studio) .custPop .custWarn { color: #b91c1c; font-weight: 700; }
+.custPop ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 260px; overflow: auto; }
+.studio:is(#saleStudio, .studio) .custPop li button {
+  display: grid !important;
+  gap: 2px;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 48px !important;
+  padding: 8px 10px !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  background: #f6f8f7 !important;
+  color: #17152a !important;
+  font-size: 14px !important;
+  text-align: left !important;
+  cursor: pointer;
+}
+.studio:is(#saleStudio, .studio) .custPop li button:is(:hover, :focus-visible) { background: #dcf5e6 !important; }
+.custPop li b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.custPop li span { font-size: 12.5px; font-weight: 500; color: #6b6880; }
+.studio:is(#saleStudio, .studio) :is(.custUse, .custNew) {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 42px !important;
+  padding: 0 12px !important;
+  border-radius: 11px !important;
+  font-size: 13.5px !important;
+  font-weight: 800 !important;
+  cursor: pointer;
+}
+.studio:is(#saleStudio, .studio) .custUse { border: 0 !important; background: #0f8a3f !important; color: #ffffff !important; }
+.studio:is(#saleStudio, .studio) .custNew { border: 1px solid #a7dcbc !important; background: #f3fbf6 !important; color: #0f7a37 !important; }
+.custExists { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; border-radius: 12px; background: #fff7ed; color: #9a3412; font-size: 13.5px; }
+
+/* Cadastro rápido */
+.regForm { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.regForm label,
+.reasonBox { display: grid; gap: 6px; min-width: 0; }
+.regWide { grid-column: 1 / -1; }
+.regRest { grid-column: span 3; }
+.regHalf { grid-column: span 2; }
+.studio:is(#saleStudio, .studio) :is(.regForm label, .reasonBox) > span { display: flex; justify-content: space-between; font-size: 12.5px !important; font-weight: 800; color: #334155; }
+.reasonBox i { font-style: normal; font-weight: 600; color: #6b6880; }
+.studio:is(#saleStudio, .studio) :is(.regForm input, .reasonBox textarea) {
+  width: 100% !important;
+  min-width: 0 !important;
+  padding: 0 12px !important;
+  border: 1px solid #cfd8d4 !important;
+  border-radius: 11px !important;
+  background: #ffffff !important;
+  color: #17152a !important;
+  font-family: inherit !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  box-sizing: border-box;
+}
+.studio:is(#saleStudio, .studio) .regForm input { height: 44px !important; min-height: 44px !important; }
+.studio:is(#saleStudio, .studio) .reasonBox textarea { min-height: 66px !important; padding: 10px 12px !important; resize: vertical; }
+.studio:is(#saleStudio, .studio) :is(.regForm input, .reasonBox textarea):focus { border-color: #22b562 !important; outline: 2px solid rgba(34, 181, 98, 0.25) !important; }
+.studio:is(#saleStudio, .studio) .sheetLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: 12px;
+  background: #0f8a3f;
+  color: #ffffff !important;
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.sumList dd { text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.sumList div { gap: 16px; }
+
+.studio:is(#saleStudio, .studio) .cashState {
+  display: inline-flex !important;
+  align-items: center;
+  height: auto !important;
+  min-height: 38px !important;
+  padding: 0 14px !important;
+  border: 1px solid #dfe6e3 !important;
+  border-radius: 10px !important;
+  background: #ffffff !important;
+  color: #475569 !important;
+  font-size: 12.5px !important;
+  font-weight: 800 !important;
+  text-decoration: none;
+}
+.studio:is(#saleStudio, .studio) .cashOn { border-color: #a7dcbc !important; background: #f3fbf6 !important; color: #0f7a37 !important; cursor: pointer; }
+
+@media (max-width: 620px) {
+  .regForm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .regRest, .regHalf { grid-column: 1 / -1; }
+  .custPop { width: 100%; }
+}
+@media (max-width: 640px) {
+  .totals { grid-template-columns: minmax(0, 1fr); }
+  .actions { justify-content: stretch; }
+  .actions > * { flex: 1 1 40%; }
+}
+
+.selectBox { display: grid; gap: 6px; }
+.studio:is(#saleStudio, .studio) .selectBox > span { font-size: 12.5px !important; font-weight: 800; color: #334155; }
+.studio:is(#saleStudio, .studio) .selectBox select {
+  width: 100% !important;
+  height: 46px !important;
+  min-height: 46px !important;
+  padding: 0 12px !important;
+  border: 1px solid #cfd8d4 !important;
+  border-radius: 11px !important;
+  background: #ffffff !important;
+  color: #17152a !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+}
+.studio:is(#saleStudio, .studio) .sheetError { font-size: 13.5px !important; line-height: 1.45 !important; }

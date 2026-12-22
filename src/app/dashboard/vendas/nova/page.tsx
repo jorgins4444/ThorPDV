@@ -9,5 +9,5 @@ import { saleScreenBootstrap } from '../../[...slug]/screen-bootstrap-actions';
 
 export default async function NewSalePage(){
   const boot=await saleScreenBootstrap();
-  return <AdvancedShell title="Nova Venda" subtitle="Realize suas vendas de forma rápida e eficiente." activePath="/dashboard/vendas/nova"><SaleWorkspaceV070 customers={boot.customers} priceTables={boot.priceTables} salesOptions={boot.salesOptions}/></AdvancedShell>;
+  return <AdvancedShell title="Nova Venda" subtitle="Realize suas vendas de forma rápida e eficiente." activePath="/dashboard/vendas/nova"><SaleWorkspaceV070 priceTables={boot.priceTables} salesOptions={boot.salesOptions}/></AdvancedShell>;
 }

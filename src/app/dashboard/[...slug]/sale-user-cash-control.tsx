@@ -1,22 +1,63 @@
 'use client';
 
-import Link from 'next/link';
 import {useEffect,useState} from 'react';
 import {erpUserCashClose,erpUserCashGet} from './actions';
+import styles from './sale-studio.module.css';
 
 type Row=Record<string,unknown>;
 const money=(v:unknown)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v??0));
 const dt=(v:unknown)=>v?new Date(String(v)).toLocaleString('pt-BR'):'—';
+const parse=(raw:string)=>{const n=Number(raw.includes(',')?raw.replace(/\./g,'').replace(',','.'):raw);return Number.isFinite(n)?n:0};
+async function readCash(){const r=await erpUserCashGet().catch(()=>null);return {unlinked:r?.error==='pdv_operator_not_linked',cash:r?.ok&&r.cash&&typeof r.cash==='object'&&!Array.isArray(r.cash)?r.cash as Row:null};}
 
-export function SaleUserCashControl(){
- const [cash,setCash]=useState<Row|null>(null);const [loading,setLoading]=useState(true);const [open,setOpen]=useState(false);const [counted,setCounted]=useState('');const [notes,setNotes]=useState('');const [message,setMessage]=useState('');const [closing,setClosing]=useState(false);
- async function load(){setLoading(true);const r=await erpUserCashGet();setLoading(false);if(r.ok&&r.cash&&typeof r.cash==='object'&&!Array.isArray(r.cash))setCash(r.cash as Row);else setCash(null)}
- useEffect(()=>{void load()},[]);
- async function closeCash(){if(counted.trim()===''){setMessage('Informe o valor contado em dinheiro.');return}setClosing(true);const r=await erpUserCashClose(Number(counted),notes||'Fechamento pelo ThorGestão');setClosing(false);if(r.ok){setMessage(`Caixa fechado. Esperado ${money(r.expected)} · contado ${money(r.closing)} · diferença ${money(r.difference)}.`);setCash(null);setCounted('');setNotes('')}else setMessage(String(r.error??'Não foi possível fechar o caixa.'))}
- if(loading)return <span className="erp-sale-cash-status muted">Caixa: verificando...</span>;
- if(!cash)return <Link href="/dashboard/pdv/caixa" className="erp-sale-cash-status warning">Caixa: sem sessão · Abrir/consultar</Link>;
+export function SaleUserCashControl({onOpenCash,onUnlinked}:{onOpenCash:()=>void;onUnlinked:()=>void}){
+ const [cash,setCash]=useState<Row|null>(null);const [loading,setLoading]=useState(true);const [open,setOpen]=useState(false);const [counted,setCounted]=useState('');const [notes,setNotes]=useState('');const [message,setMessage]=useState('');const [closing,setClosing]=useState(false);const [closed,setClosed]=useState('');const [unlinked,setUnlinked]=useState(false);
+ useEffect(()=>{
+  let active=true;
+  const load=()=>{void readCash().then(r=>{if(active){setCash(r.cash);setUnlinked(r.unlinked);if(r.cash)setClosed('');setLoading(false);}})};
+  load();
+  const askClose=()=>{setMessage('');setOpen(true)};
+  window.addEventListener('thorgestao:cash-close-request',askClose);
+  // Vendas, sangrias e suprimentos mudam o valor esperado.
+  window.addEventListener('thorgestao:cash-changed',load);
+  window.addEventListener('thorgestao:sale-completed',load);
+  return()=>{active=false;window.removeEventListener('thorgestao:cash-close-request',askClose);window.removeEventListener('thorgestao:cash-changed',load);window.removeEventListener('thorgestao:sale-completed',load);};
+ },[]);
+ useEffect(()=>{
+  if(!open)return;
+  const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false)};
+  window.addEventListener('keydown',onKey);
+  return()=>window.removeEventListener('keydown',onKey);
+ },[open]);
+ async function closeCash(){
+  if(counted.trim()===''){setMessage('Informe o valor contado em dinheiro.');return}
+  setClosing(true);
+  const r=await erpUserCashClose(parse(counted),notes||'Fechamento pelo ThorGestão').catch(()=>({ok:false,error:'Falha de conexão ao fechar o caixa.'} as Row));
+  setClosing(false);
+  if(r.ok){setClosed(`Caixa fechado. Esperado ${money(r.expected)} · contado ${money(r.closing)} · diferença ${money(r.difference)}.`);setOpen(false);setCash(null);setCounted('');setNotes('');setMessage('');}
+  else setMessage(String(r.error??'Não foi possível fechar o caixa.'));
+ }
+ if(loading)return <span className={styles.cashState}>Caixa: verificando...</span>;
+ if(!cash)return <button type="button" className={styles.cashState} onClick={()=>unlinked?onUnlinked():onOpenCash()}>{closed?`${closed} Abrir caixa`:'Caixa fechado · Abrir caixa'}</button>;
  return <>
-  <button type="button" className="erp-sale-cash-status open" onClick={()=>setOpen(true)}>● Caixa aberto · Fechar caixa</button>
-  {open&&<div className="erp-sale-cash-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}><section className="erp-sale-cash-modal"><header><div><small>MEU CAIXA</small><h3>{String(cash.operator??'Operador')}</h3></div><button onClick={()=>setOpen(false)}>×</button></header><div className="erp-sale-cash-grid"><div><span>PDV</span><b>{String(cash.pos??'—')}</b></div><div><span>Filial</span><b>{String(cash.branch??'—')}</b></div><div><span>Abertura</span><b>{dt(cash.opened_at)}</b></div><div><span>Fundo inicial</span><b>{money(cash.opening_amount)}</b></div><div><span>Vendas</span><b>{money(cash.sales_total)}</b></div><div><span>Recebido</span><b>{money(cash.received_total)}</b></div><div><span>Dinheiro recebido</span><b>{money(cash.cash_received)}</b></div><div><span>Esperado em espécie</span><strong>{money(cash.expected_cash)}</strong></div></div><label>Valor contado<input type="number" min="0" step="0.01" value={counted} onChange={e=>setCounted(e.target.value)} placeholder="0,00"/></label><label>Observação<textarea value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Opcional"/></label>{message&&<p>{message}</p>}<footer><button className="secondary" onClick={()=>setOpen(false)}>Cancelar</button><button className="danger" disabled={closing} onClick={closeCash}>{closing?'Fechando...':'Fechar meu caixa'}</button></footer></section></div>}
+  <button type="button" className={`${styles.cashState} ${styles.cashOn}`} onClick={()=>{setMessage('');setOpen(true)}}>● Caixa aberto · Fechar caixa</button>
+  {open&&<div className={styles.overlay} data-thor-feedback-ui="true" role="presentation">
+   <section className={`${styles.sheet} ${styles.sheetReceipt}`} role="dialog" aria-modal="true" aria-label="Fechar meu caixa">
+    <header className={styles.sheetHead}><div><small>MEU CAIXA</small><h3>{String(cash.operator??'Operador')}</h3></div><button type="button" className={styles.sheetX} onClick={()=>setOpen(false)} disabled={closing} aria-label="Fechar">×</button></header>
+    <dl className={styles.sumList}>
+     <div><dt>PDV</dt><dd>{String(cash.pos??'—')} · {String(cash.branch??'—')}</dd></div>
+     <div><dt>Abertura</dt><dd>{dt(cash.opened_at)}</dd></div>
+     <div><dt>Fundo inicial</dt><dd>{money(cash.opening_amount)}</dd></div>
+     <div><dt>Vendas</dt><dd>{money(cash.sales_total)}</dd></div>
+     <div><dt>Recebido</dt><dd>{money(cash.received_total)}</dd></div>
+     <div><dt>Dinheiro recebido</dt><dd>{money(cash.cash_received)}</dd></div>
+     <div className={styles.sumStrong}><dt>Esperado em dinheiro</dt><dd>{money(cash.expected_cash)}</dd></div>
+    </dl>
+    <label className={styles.amountBox}><span>Valor contado</span><div><em>R$</em><input inputMode="decimal" value={counted} onChange={e=>setCounted(e.target.value.replace(/[^\d,.]/g,''))} placeholder="0,00" autoFocus/></div></label>
+    <label className={styles.reasonBox}><span>Observação</span><textarea rows={2} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Opcional"/></label>
+    {message&&<p className={styles.sheetError} role="alert">{message}</p>}
+    <footer className={styles.sheetFoot}><button type="button" className={styles.ghostBtn} onClick={()=>setOpen(false)} disabled={closing}>Cancelar</button><button type="button" className={styles.okBtn} disabled={closing} onClick={()=>void closeCash()}>{closing?'Fechando...':'Fechar meu caixa'}</button></footer>
+   </section>
+  </div>}
  </>;
 }

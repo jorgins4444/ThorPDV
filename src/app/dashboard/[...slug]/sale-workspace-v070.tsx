@@ -8,7 +8,12 @@ import styles from './sale-studio.module.css';
 import { erpCreateSale } from './actions';
 import { erpSaleCatalogSearch } from './sale-catalog-actions';
 import { SaleUserCashControl } from './sale-user-cash-control';
-import { SalePrintControl } from './sale-print-control';
+import { SalePrintControl, type SaleDocumentModel } from './sale-print-control';
+import { SaleCashMovement, type CashMovementType } from './sale-cash-movement';
+import { SaleCashOpen, userCashState, type CashState } from './sale-cash-open';
+import { crediarioLimit, SaleCustomerPicker, SaleCustomerRegister, type CustomerSeed, type SaleCustomer } from './sale-customer';
+import { nfceBlock } from '@/lib/nfce-rules';
+import { documentValid } from '@/lib/br-document';
 
 type Row=Record<string,unknown>;
 type CartItem={product_id:string;name:string;sku:string;unit:string;quantity:number;price:number;discount:number;stock:number;image?:string};
@@ -26,9 +31,33 @@ const moneyInput=(v:number)=>v>0?v.toFixed(2).replace('.',','):'';
 const money=(v:unknown)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v??0));
 const num=(v:unknown)=>{const n=Number(v??0);return Number.isFinite(n)?n:0};
 const str=(v:unknown)=>String(v??'');
+const sizeOf=(text:string)=>({'--len':text.length} as React.CSSProperties);
+const SALE_ERRORS:Record<string,string>={
+  cash_not_open:'seu caixa não está aberto. Volte à venda e clique em Finalizar para abrir.',
+  cash_day_expired:'seu caixa é de outro dia. Feche-o e abra o de hoje.',
+  pdv_operator_not_linked:'seu usuário não está vinculado a um operador de caixa.',
+  sale_migration_pending:'o CPF na nota precisa da migração 20261224100000 no Supabase. Para vender agora, remova o CPF.',
+  invalid_consumer_document:'CPF ou CNPJ inválido.',
+  nfce_consumer_document_required:'NFC-e a partir de R$ 10.000,00 exige o CPF ou CNPJ do consumidor.',
+  nfce_amount_requires_nfe:'NFC-e não é permitida a partir de R$ 200.000,00. Emita uma NF-e.',
+  term_sale_requires_customer:'venda a prazo exige um cliente cadastrado.',
+  payment_term_not_found_or_inactive:'este plano a prazo não está mais ativo. Escolha outro.',
+  payment_term_not_available:'este plano a prazo não está mais ativo. Escolha outro.',
+  term_installment_exceeds_config:'o número de parcelas passa do limite do plano.',
+  term_receivable_not_created:'as parcelas não foram geradas em Contas a Receber. A venda não foi gravada.',
+  store_credit_requires_customer:'crédito da loja exige um cliente cadastrado.',
+  insufficient_store_credit:'o cliente não tem crédito da loja suficiente.',
+};
+function saleError(raw:unknown){
+  const code=str(raw);
+  const limit=/insufficient_crediario_credit:available=([\d.-]+),required=([\d.-]+)/.exec(code);
+  if(limit)return `limite de crediário insuficiente. Disponível: ${money(num(limit[1]))}. Necessário: ${money(num(limit[2]))}.`;
+  return SALE_ERRORS[code]??(code||'erro');
+}
+const termKind=(t?:Row)=>str(t?.method)==='boleto'?'Boleto':'Crediário';
 const productImage=(p:Row)=>str(p.image_url||p.menu_image_url||p.self_service_image_url||'');
 
-export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customers:Row[];priceTables:Row[];salesOptions:SalesOptions}){
+export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];salesOptions:SalesOptions}){
   const methods=salesOptions.payment_methods.filter(x=>x.active!==false&&str(x.code)!=='term_sale');
   const terms=salesOptions.payment_terms.filter(x=>x.active!==false);
   const brands=salesOptions.card_brands.filter(x=>x.active!==false);
@@ -44,7 +73,12 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
   const [catalogLoading,setCatalogLoading]=useState(false);
   const catalogRequest=useRef(0);
   const [resolvedTable,setResolvedTable]=useState('');
-  const [customer,setCustomer]=useState('');
+  const [customer,setCustomer]=useState<SaleCustomer|null>(null);
+  const [registerSeed,setRegisterSeed]=useState<CustomerSeed|null>(null);
+  const [cashMovement,setCashMovement]=useState<CashMovementType|null>(null);
+  const [cashGate,setCashGate]=useState<{state:Exclude<CashState,'open'>;forSale:boolean}|null>(null);
+  const [checkingCash,setCheckingCash]=useState(false);
+  const [documentModel,setDocumentModel]=useState<SaleDocumentModel>('nfce');
   const [search,setSearch]=useState('');
   const [qty,setQty]=useState(1);
   const [cart,setCart]=useState<CartItem[]>([]);
@@ -54,6 +88,8 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
   const [discountInput,setDiscountInput]=useState(0);
   const [condition,setCondition]=useState<'immediate'|'term'>('immediate');
   const [termId,setTermId]=useState('');
+  const [termCount,setTermCount]=useState(0);
+  const [limitInfo,setLimitInfo]=useState<{id:string;value:number}|null>(null);
   const [checkoutOpen,setCheckoutOpen]=useState(false);
   const [payments,setPayments]=useState<Payment[]>([]);
   const [draftMethod,setDraftMethod]=useState(str(defaultMethod?.code||''));
@@ -109,8 +145,8 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
   useEffect(()=>{
     try{
       const raw=sessionStorage.getItem(DRAFT_KEY);
-      if(raw){const d=JSON.parse(raw) as {cart?:CartItem[];saleDiscount?:number;customer?:string;tableId?:string};
-        if(Array.isArray(d.cart)&&d.cart.length){setCart(d.cart);setSaleDiscount(num(d.saleDiscount));if(customers.some(c=>str(c.id)===str(d.customer)))setCustomer(str(d.customer));if(priceTables.some(t=>str(t.id)===str(d.tableId)))setTableId(str(d.tableId));}}
+      if(raw){const d=JSON.parse(raw) as {cart?:CartItem[];saleDiscount?:number;customer?:SaleCustomer|null;tableId?:string};
+        if(Array.isArray(d.cart)&&d.cart.length){setCart(d.cart);setSaleDiscount(num(d.saleDiscount));const c=d.customer;if(c&&typeof c==='object'&&(c.id||documentValid(c.document)))setCustomer({id:str(c.id),name:str(c.name),document:str(c.document)});if(priceTables.some(t=>str(t.id)===str(d.tableId)))setTableId(str(d.tableId));}}
     }catch{}
     draftLoaded.current=true;
   },[]);
@@ -147,9 +183,14 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
   const remaining=round2(Math.max(total-paid,0));
   const selectedTerm=terms.find(x=>str(x.id)===termId);
   const interest=num(selectedTerm?.interest_percent);
-  const installments=Math.max(num(selectedTerm?.installments),1);
+  const maxInstallments=Math.max(num(selectedTerm?.installments),1);
+  const installments=termCount>0?Math.min(termCount,maxInstallments):maxInstallments;
   const interestAmount=condition==='term'?round2(remaining*interest/100):0;
-  const financed=remaining+interestAmount;
+  const financed=round2(remaining+interestAmount);
+  // Crediário usa o limite "Crédito em loja" do cadastro do cliente; o servidor confere de novo.
+  const isCrediario=condition==='term'&&!!selectedTerm&&str(selectedTerm.method)!=='boleto';
+  const limit=isCrediario&&limitInfo&&limitInfo.id===customer?.id?limitInfo.value:null;
+  const overLimit=limit!==null&&limit+0.001<financed;
   const isDraftCard=draftMethod==='credit_card'||draftMethod==='debit_card';
   const draftValue=parseMoney(draftAmount);
   const draftChange=draftMethod==='cash'?round2(Math.max(draftValue-remaining,0)):0;
@@ -210,7 +251,7 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
     setCart(current=>current.map((x,n)=>n===index?{...x,quantity,discount:Math.min(x.discount,round2(quantity*x.price))}:x));
   }
   function resetSale(){
-    setCart([]);setSaleDiscount(0);setPayments([]);setDraftAmount('');setCondition('immediate');setTermId('');setCustomer('');setSearch('');setCatalog([]);setCheckoutOpen(false);
+    setCart([]);setSaleDiscount(0);setPayments([]);setDraftAmount('');setCondition('immediate');setTermId('');setCustomer(null);setSearch('');setCatalog([]);setCheckoutOpen(false);
   }
   function cancelSale(){
     if(!cart.length&&saleDiscount===0)return;
@@ -263,23 +304,48 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
     return '';
   }
   /** Finalizar Venda (F10): confere a venda e abre o checkout de pagamento. */
-  function openCheckout(){
-    if(!cart.length)return;
+  async function openCheckout(){
+    if(!cart.length||checkingCash)return;
     if(total<=0){setMessage('O total da venda precisa ser maior que zero.');return;}
     if(saleDiscount>subtotal){setMessage('Desconto da venda maior que o subtotal. Ajuste o desconto.');return;}
     if(!methods.length){setMessage('Nenhuma forma de pagamento ativa. Configure em Opções de Vendas.');return;}
+    // Toda venda pertence a um caixa: sem caixa aberto hoje, abre antes de receber.
+    setCheckingCash(true);
+    const state=await userCashState();
+    setCheckingCash(false);
+    if(state!=='open'){setCashGate({state,forSale:true});return;}
+    startCheckout();
+  }
+  function startCheckout(){
+    setMessage('');
     setPayments([]);setCheckoutError('');setDraftAmount(moneyInput(total));
     if(!draftMethod&&defaultMethod)setDraftMethod(str(defaultMethod.code));
     setCheckoutOpen(true);
   }
   const [checkoutError,setCheckoutError]=useState('');
   useEffect(()=>{if(checkoutOpen)window.setTimeout(()=>{amountRef.current?.focus();amountRef.current?.select();},30);},[checkoutOpen,draftMethod]);
+  useEffect(()=>{
+    if(!checkoutOpen||!isCrediario||!customer?.id)return;
+    let active=true;
+    const id=customer.id;
+    void crediarioLimit(customer).then(value=>{if(active)setLimitInfo(value===null?null:{id,value});});
+    return()=>{active=false};
+  },[checkoutOpen,isCrediario,customer]);
+  function startTerm(method?:string){
+    const pick=method?terms.find(t=>str(t.method)===method):selectedTerm??terms[0];
+    if(!pick)return;
+    if(str(pick.id)!==termId){setTermId(str(pick.id));setTermCount(0);}
+    setCondition('term');setCheckoutError('');setDraftAmount('');
+  }
   function addPayment(){
+    if(condition==='term')return;
     setCheckoutError('');
     if(!draftMethod){setCheckoutError('Selecione a forma de pagamento.');return;}
     if(remaining<=0.009){setCheckoutError('O valor da venda já está coberto.');return;}
     if(draftValue<=0){setCheckoutError('Informe o valor recebido.');return;}
     if(draftMethod!=='cash'&&draftValue>remaining+0.009){setCheckoutError(`Em ${methodName(draftMethod)} o valor não pode passar do restante (${money(remaining)}). Troco só no dinheiro.`);return;}
+    if(draftMethod==='store_credit'&&!customer?.id){setCheckoutError('Crédito da loja exige um cliente cadastrado.');return;}
+    if(draftMethod==='store_credit_voucher'){setCheckoutError('O Vale Crédito precisa do número do vale e só pode ser usado no ThorPDV.');return;}
     const cardError=validateCard(draftMethod,draftBrand,draftAcquirer,draftInstallments);
     if(cardError){setCheckoutError(cardError);return;}
     const applied=round2(Math.min(draftValue,remaining));
@@ -289,22 +355,23 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
     setDraftAmount(moneyInput(left));
   }
   function removePayment(index:number){setPayments(current=>current.filter((_,n)=>n!==index));setLastChange(0);setDraftAmount(moneyInput(round2(remaining+(payments[index]?.amount??0))));}
-  const canConfirm=!saving&&(condition==='immediate'?remaining<=0.009&&payments.length>0:(!!customer&&!!selectedTerm&&remaining>0.009));
+  const fiscalBlock=documentModel==='nfce'?nfceBlock(total,customer?.document??''):'';
+  const canConfirm=!saving&&!fiscalBlock&&(condition==='immediate'?remaining<=0.009&&payments.length>0:(!!customer?.id&&!!selectedTerm&&!overLimit&&remaining>0.009));
   async function confirmSale(){
     if(!canConfirm)return;
-    if(condition==='term'&&!customer){setCheckoutError('Venda a prazo exige cliente identificado.');return;}
+    if(condition==='term'&&!customer?.id){setCheckoutError('Venda a prazo exige cliente identificado.');return;}
     if(condition==='term'&&!selectedTerm){setCheckoutError('Selecione um plano de venda a prazo.');return;}
     setSaving(true);setCheckoutError('');
-    const term=condition==='term'?{payment_term_id:termId}:null;
-    const r=await erpCreateSale({customer_id:customer||null,price_table_id:tableId||resolvedTable||null,channel:'pdv',discount:saleDiscount,items:cart.map(i=>({product_id:i.product_id,quantity:i.quantity,discount:i.discount})),payments:payments.map(paymentPayload),term}).catch(error=>({ok:false,error:error instanceof Error?error.message:'erro'} as Row));
+    const term=condition==='term'?{payment_term_id:termId,installments}:null;
+    const r=await erpCreateSale({customer_id:customer?.id||null,consumer_document:customer&&!customer.id?customer.document:null,document_model:documentModel,price_table_id:tableId||resolvedTable||null,channel:'pdv',discount:saleDiscount,items:cart.map(i=>({product_id:i.product_id,quantity:i.quantity,discount:i.discount})),payments:payments.map(paymentPayload),term}).catch(error=>({ok:false,error:error instanceof Error?error.message:'erro'} as Row));
     setSaving(false);
-    if(!r.ok){setCheckoutError(`Não foi possível finalizar: ${String(r.error??'erro')}`);return;}
+    if(!r.ok){setCheckoutError(`Não foi possível finalizar: ${saleError(r.error)}`);return;}
     const termInfo=r.term as Row|undefined;
-    const customerLabel=customer?str(customers.find(c=>str(c.id)===customer)?.name):'Consumidor não identificado';
-    const paymentLabel=condition==='term'?`A prazo (${installments}x)`:payments.map(p=>methodName(p.method)).filter((v,i,a)=>a.indexOf(v)===i).join(' + ');
+    const buyer=customer?.id?customer.name:customer?'Consumidor':'Consumidor não identificado';
+    const paymentLabel=condition==='term'?[...payments.map(p=>methodName(p.method)),`${termKind(selectedTerm)} (${installments}x)`].filter((v,i,a)=>a.indexOf(v)===i).join(' + '):payments.map(p=>methodName(p.method)).filter((v,i,a)=>a.indexOf(v)===i).join(' + ');
     const change=lastChange;
-    window.dispatchEvent(new CustomEvent('thorgestao:sale-completed',{detail:{sale_id:str(r.sale_id??''),number:r.number,subtotal,discount:saleDiscount,total:num(r.total??total),items:cart.map(i=>({name:i.name,sku:i.sku,quantity:i.quantity,price:i.price,discount:i.discount})),payment:paymentLabel,change,customer:customerLabel,date:new Date().toLocaleString('pt-BR')}}));
-    setMessage(condition==='term'?`Venda nº ${String(r.number)} concluída. ${String(termInfo?.installments??installments)} parcela(s) de ${str(selectedTerm?.method)==='boleto'?'Boleto':'Crediário'} foram enviadas para Contas a Receber.`:`Venda nº ${String(r.number)} concluída: ${money(r.total??total)}${change>0?` · troco ${money(change)}`:''}.`);
+    window.dispatchEvent(new CustomEvent('thorgestao:sale-completed',{detail:{sale_id:str(r.sale_id??''),number:r.number,subtotal,discount:saleDiscount,total:num(r.total??total),items:cart.map(i=>({name:i.name,sku:i.sku,quantity:i.quantity,price:i.price,discount:i.discount})),payment:paymentLabel,change,customer:buyer,document:customer?.document??'',date:new Date().toLocaleString('pt-BR')}}));
+    setMessage(condition==='term'?`Venda nº ${String(r.number)} concluída. ${String(termInfo?.installments??installments)} parcela(s) de ${termKind(selectedTerm)} em Contas a Receber de ${buyer}.`:`Venda nº ${String(r.number)} concluída: ${money(r.total??total)}${change>0?` · troco ${money(change)}`:''}.`);
     resetSale();setLastChange(0);
     void loadStats();
     searchRef.current?.focus();
@@ -316,11 +383,11 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
     {draftMethod==='credit_card'&&<label>Parcelas<select value={draftInstallments} onChange={e=>setDraftInstallments(Math.max(num(e.target.value),1))}>{creditInstallments.map(x=><option key={num(x.installments)} value={num(x.installments)}>{num(x.installments)}x{num(x.interest_percent)>0?` · taxa ${num(x.interest_percent).toLocaleString('pt-BR')}%`:''}</option>)}</select></label>}
   </div>;
 
-  const canFinish=cart.length>0&&!saving&&methods.length>0;
+  const canFinish=cart.length>0&&!saving&&!checkingCash&&methods.length>0;
   // Atalhos: a função mais recente fica na ref, atualizada depois de cada render.
   useEffect(()=>{
-    finishRef.current=()=>{if(checkoutOpen){if(canConfirm)void confirmSale();else if(remaining>0.009&&condition==='immediate')addPayment();}else if(canFinish)openCheckout();};
-    escapeRef.current=()=>{if(discountTarget)setDiscountTarget(null);else if(checkoutOpen&&!saving)setCheckoutOpen(false);};
+    finishRef.current=()=>{if(registerSeed||cashMovement||discountTarget||cashGate)return;if(checkoutOpen){if(canConfirm)void confirmSale();else if(remaining>0.009&&condition==='immediate')addPayment();}else if(canFinish)void openCheckout();};
+    escapeRef.current=()=>{if(registerSeed)setRegisterSeed(null);else if(cashGate)setCashGate(null);else if(cashMovement)setCashMovement(null);else if(discountTarget)setDiscountTarget(null);else if(checkoutOpen&&!saving)setCheckoutOpen(false);};
   });
 
   const modalBase=discountTarget?.scope==='sale'?subtotal:(discountTarget?.scope==='item'&&discountTarget.index!==undefined?((cart[discountTarget.index]?.quantity??0)*(cart[discountTarget.index]?.price??0)):0);
@@ -329,16 +396,15 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
   const shownProducts=hasSearch?filteredCatalog:recent;
   const itemCount=cart.reduce((s,i)=>s+i.quantity,0);
   const tableName=tableId?str(priceTables.find(t=>str(t.id)===tableId)?.name):'Tabela padrão vigente';
-  const customerName=customer?str(customers.find(c=>str(c.id)===customer)?.name):'Consumidor não identificado';
 
   return <div className={styles.studio}>
     <div className={styles.actions}>
       <Link href="/dashboard/vendas/pedidos" className={styles.action} prefetch={false}><SaleIcon.document size={18}/>Pré-venda</Link>
-      <Link href="/dashboard/vendas" className={styles.action} prefetch={false} title="Sangrias são registradas no ThorPDV; aqui você consulta as operações do caixa."><SaleIcon.minusCircle size={18}/>Sangria</Link>
-      <Link href="/dashboard/vendas" className={styles.action} prefetch={false} title="Suprimentos são registrados no ThorPDV; aqui você consulta as operações do caixa."><SaleIcon.plusCircle size={18}/>Suprimento</Link>
+      <button type="button" className={styles.action} onClick={()=>setCashMovement('withdrawal')} title="Retirar dinheiro do caixa"><SaleIcon.minusCircle size={18}/>Sangria</button>
+      <button type="button" className={styles.action} onClick={()=>setCashMovement('supply')} title="Colocar dinheiro no caixa"><SaleIcon.plusCircle size={18}/>Suprimento</button>
       <button type="button" className={`${styles.action} ${styles.cancel}`} onClick={cancelSale} disabled={!cart.length&&saleDiscount===0}><SaleIcon.trash size={18}/>Cancelar Venda</button>
     </div>
-    <div className={styles.controls}><SalePrintControl/><SaleUserCashControl/></div>
+    <div className={styles.controls}><SalePrintControl onModelChange={setDocumentModel}/><SaleUserCashControl onOpenCash={()=>setCashGate({state:'none',forSale:false})} onUnlinked={()=>setCashGate({state:'unlinked',forSale:false})}/></div>
 
     <div className={styles.topRow}>
       <div className={styles.findBar}>
@@ -354,12 +420,7 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
         <SaleIcon.chevronDown size={20} className={styles.pickerChevron}/>
         <select value={tableId} onChange={e=>{if(cart.length&&!window.confirm('Trocar a tabela de preços limpa os itens da venda. Continuar?'))return;setTableId(e.target.value);setCart([]);setSaleDiscount(0)}} aria-label="Tabela de preços"><option value="">Tabela padrão vigente</option>{priceTables.filter(t=>t.active!==false).map(t=><option key={str(t.id)} value={str(t.id)}>{str(t.name)}</option>)}</select>
       </label>
-      <label className={styles.picker}>
-        <span className={styles.pickerGlyph}><SaleIcon.user size={20}/></span>
-        <span className={styles.pickerText}><small>Cliente</small><b>{customerName}</b></span>
-        <SaleIcon.chevronDown size={20} className={styles.pickerChevron}/>
-        <select value={customer} onChange={e=>setCustomer(e.target.value)} aria-label="Cliente"><option value="">Consumidor não identificado</option>{customers.filter(c=>c.active!==false).map(c=><option key={str(c.id)} value={str(c.id)}>{str(c.name)}</option>)}</select>
-      </label>
+      <SaleCustomerPicker value={customer} onChange={setCustomer} onRegister={setRegisterSeed}/>
     </div>
 
     <div className={styles.columns}>
@@ -414,12 +475,12 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
         <div className={styles.totals}>
           <div className={styles.discountCard}>
             <span className={styles.roundGlyph}><SaleIcon.percent size={20}/></span>
-            <span><small>Desconto Total</small><b>{money(saleDiscount)}</b></span>
+            <span><small>Desconto Total</small><b style={sizeOf(money(saleDiscount))}>{money(saleDiscount)}</b></span>
             <button type="button" onClick={()=>openDiscount({scope:'sale'})} disabled={!cart.length} title="Aplicar desconto na venda" aria-label="Aplicar desconto na venda"><SaleIcon.pencil size={20}/></button>
           </div>
           <div className={styles.totalCard}>
             <span className={styles.squareGlyph}><SaleIcon.calculator size={22}/></span>
-            <span><small>Total da Venda</small><strong>{money(total)}</strong>{saleDiscount>0&&<span className={styles.subNote}>Subtotal {money(subtotal)} · desconto {money(saleDiscount)}</span>}</span>
+            <span><small>Total da Venda</small><strong style={sizeOf(money(total))}>{money(total)}</strong>{saleDiscount>0&&<span className={styles.subNote}>Subtotal {money(subtotal)} · desconto {money(saleDiscount)}</span>}</span>
           </div>
         </div>
 
@@ -435,13 +496,13 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
       </div>
       <div className={styles.closeArea}>
         {message&&<p className={styles.notice} role="status">{message}</p>}
-        <button type="button" className={styles.closeSale} disabled={!canFinish} onClick={openCheckout}>
-          <SaleIcon.checkCircle size={28}/><span>Finalizar Venda</span><small>(F10)</small><SaleIcon.chevronRight size={24}/>
+        <button type="button" className={styles.closeSale} disabled={!canFinish} onClick={()=>void openCheckout()}>
+          <SaleIcon.checkCircle size={28}/><span>{checkingCash?'Verificando caixa...':'Finalizar Venda'}</span><small>(F10)</small><SaleIcon.chevronRight size={24}/>
         </button>
       </div>
     </div>
 
-    {discountTarget&&<div className={styles.overlay} role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setDiscountTarget(null)}}>
+    {discountTarget&&<div className={styles.overlay} data-thor-feedback-ui="true" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setDiscountTarget(null)}}>
       <section className={`${styles.sheet} ${styles.sheetSmall}`} role="dialog" aria-modal="true" aria-label="Aplicar desconto">
         <header className={styles.sheetHead}><div><small>DESCONTO</small><h3>{discountTarget.scope==='sale'?'Desconto total da venda':`Desconto em ${cart[discountTarget.index??-1]?.name??'item'}`}</h3></div><button type="button" className={styles.sheetX} onClick={()=>setDiscountTarget(null)} aria-label="Fechar">×</button></header>
         <div className={styles.segmented}><button type="button" className={discountMode==='percent'?styles.segOn:''} onClick={()=>{setDiscountMode('percent');setDiscountInput(0)}}>Percentual (%)</button><button type="button" className={discountMode==='value'?styles.segOn:''} onClick={()=>{setDiscountMode('value');setDiscountInput(0)}}>Valor (R$)</button></div>
@@ -451,23 +512,28 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
       </section>
     </div>}
 
-    {checkoutOpen&&<div className={styles.overlay} role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!saving)setCheckoutOpen(false)}}>
+    {checkoutOpen&&<div className={styles.overlay} data-thor-feedback-ui="true" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!saving)setCheckoutOpen(false)}}>
       <section className={styles.sheet} role="dialog" aria-modal="true" aria-label="Pagamento da venda">
         <header className={styles.sheetHead}><div><small>FINALIZAR VENDA</small><h3>Pagamento</h3></div><button type="button" className={styles.sheetX} onClick={()=>setCheckoutOpen(false)} disabled={saving} aria-label="Fechar">×</button></header>
         <div className={styles.payTotals}>
           <div><small>Total da venda</small><b>{money(total)}</b></div>
           <div><small>Recebido</small><b>{money(paid)}</b></div>
-          <div className={remaining>0.009?styles.payDue:styles.payDone}><small>{remaining>0.009?'Falta receber':'Situação'}</small><b>{remaining>0.009?money(remaining):'Tudo pago ✓'}</b></div>
+          <div className={remaining>0.009?styles.payDue:styles.payDone}><small>{remaining<=0.009?'Situação':condition==='term'?'Saldo a prazo':'Falta receber'}</small><b>{remaining>0.009?money(remaining):'Tudo pago ✓'}</b></div>
         </div>
         <div className={styles.segmented} role="group" aria-label="Condição de pagamento">
           <button type="button" className={condition==='immediate'?styles.segOn:''} onClick={()=>{setCondition('immediate');setCheckoutError('');setDraftAmount(moneyInput(remaining))}}>À vista</button>
-          <button type="button" className={condition==='term'?styles.segOn:''} onClick={()=>{setCondition('term');setCheckoutError('');setDraftAmount('')}} disabled={!terms.length} title={terms.length?'':'Nenhum plano a prazo em Opções de Vendas'}>A prazo</button>
+          <button type="button" className={condition==='term'?styles.segOn:''} onClick={()=>startTerm()} disabled={!terms.length||remaining<=0.009} title={terms.length?'':'Nenhum plano a prazo em Opções de Vendas'}>A prazo</button>
         </div>
+        <SaleCustomerPicker inline value={customer} onChange={c=>{setCustomer(c);setCheckoutError('')}} onRegister={setRegisterSeed} registeredOnly={condition==='term'}/>
+        {condition==='term'&&!customer?.id&&<p className={styles.partialLine}>Venda a prazo exige um cliente cadastrado.</p>}
+        {fiscalBlock&&<p className={styles.sheetError} role="alert">{fiscalBlock}</p>}
         {payments.length>0&&<ul className={styles.payList}>{payments.map((p,n)=><li key={n}><PaymentGlyph code={p.method}/><span><b>{methodName(p.method)}</b>{(p.method==='credit_card'||p.method==='debit_card')&&<small>{str(brands.find(b=>str(b.code)===p.brand)?.name||p.brand)}{p.method==='credit_card'?` · ${p.installments}x`:''}</small>}</span><strong>{money(p.amount)}</strong><button type="button" onClick={()=>removePayment(n)} aria-label={`Remover pagamento ${methodName(p.method)}`}><SaleIcon.trash size={16}/></button></li>)}</ul>}
         {lastChange>0&&remaining<=0.009&&<p className={styles.changeLine}>Troco: <b>{money(lastChange)}</b></p>}
-        {remaining>0.009&&<>
-          <p className={styles.sheetLabel}>{condition==='term'?'Entrada (opcional)':'Forma de pagamento'}</p>
-          <div className={styles.methods}>{methods.map(x=>{const code=str(x.code);const active=draftMethod===code;return <button type="button" key={code} className={`${styles.method} ${active?styles.methodActive:''}`} aria-pressed={active} onClick={()=>{setDraftMethod(code);setCheckoutError('')}}>{active&&<span className={styles.methodCheck}><SaleIcon.check size={12}/></span>}<PaymentGlyph code={code}/><span>{str(x.name)}</span></button>})}</div>
+        {remaining>0.009&&condition==='immediate'&&<>
+          <p className={styles.sheetLabel}>Forma de pagamento</p>
+          <div className={styles.methods}>{methods.map(x=>{const code=str(x.code);const active=draftMethod===code;return <button type="button" key={code} className={`${styles.method} ${active?styles.methodActive:''}`} aria-pressed={active} onClick={()=>{setDraftMethod(code);setCheckoutError('')}}>{active&&<span className={styles.methodCheck}><SaleIcon.check size={12}/></span>}<PaymentGlyph code={code}/><span>{str(x.name)}</span></button>})}
+            {(['crediario','boleto'] as const).filter(k=>terms.some(t=>str(t.method)===k)).map(k=><button type="button" key={k} className={styles.method} aria-pressed={false} onClick={()=>startTerm(k)}><PaymentGlyph code={k}/><span>{k==='boleto'?'Boleto a prazo':'Crediário'}</span></button>)}
+          </div>
           {isDraftCard&&cardFields}
           {isDraftCard&&!acquirers.length&&<p className={styles.warning}>Habilite uma credenciadora em <Link href="/dashboard/configuracoes/opcoes-vendas">Opções de Vendas →</Link></p>}
           <div className={styles.receiveRow}>
@@ -476,19 +542,25 @@ export function SaleWorkspaceV070({customers,priceTables,salesOptions}:{customer
             <button type="button" className={styles.addPayBtn} onClick={addPayment}><SaleIcon.plus size={18}/>Receber</button>
           </div>
           {draftChange>0&&<p className={styles.changeLine}>Troco a devolver: <b>{money(draftChange)}</b></p>}
-          {draftValue>0&&draftValue<remaining-0.009&&<p className={styles.partialLine}>Recebimento parcial: depois de {money(draftValue)} ainda faltarão {money(round2(remaining-draftValue))}{condition==='immediate'?', que podem ser pagos com outra forma.':'.'}</p>}
+          {draftValue>0&&draftValue<remaining-0.009&&<p className={styles.partialLine}>Recebimento parcial: depois de {money(draftValue)} ainda faltarão {money(round2(remaining-draftValue))}, que podem ser pagos com outra forma ou a prazo.</p>}
         </>}
         {condition==='term'&&<div className={styles.termBox}>
-          <label>Plano de venda a prazo<select value={termId} onChange={e=>setTermId(e.target.value)}><option value="">Selecione um plano...</option>{terms.map(t=><option key={str(t.id)} value={str(t.id)}>{str(t.name)}</option>)}</select></label>
-          <label>Cliente (obrigatório)<select value={customer} onChange={e=>setCustomer(e.target.value)}><option value="">Selecione o cliente...</option>{customers.filter(c=>c.active!==false).map(c=><option key={str(c.id)} value={str(c.id)}>{str(c.name)}</option>)}</select></label>
-          {selectedTerm&&<p>{str(selectedTerm.method)==='boleto'?'Boleto':'Crediário'} · saldo {money(remaining)} + taxa {money(interestAmount)} = <b>{money(financed)}</b> em {installments}x de aprox. {money(financed/Math.max(installments,1))}. Só esse saldo vai para Contas a Receber.</p>}
+          <label>Plano a prazo<select value={termId} onChange={e=>{setTermId(e.target.value);setTermCount(0);setCheckoutError('')}}>{terms.map(t=><option key={str(t.id)} value={str(t.id)}>{str(t.name)}</option>)}</select></label>
+          <label>Parcelas<select value={installments} onChange={e=>setTermCount(num(e.target.value))}>{Array.from({length:maxInstallments},(_,n)=>n+1).map(n=><option key={n} value={n}>{n}x de {money(financed/n)}</option>)}</select></label>
+          {selectedTerm&&<p>{interestAmount>0&&<>Saldo {money(remaining)} + taxa {money(interestAmount)} = </>}<b>{money(financed)}</b> em {installments}x. Nada é recebido agora: as parcelas ficam em Contas a Receber{customer?.id?<> no nome de <b>{customer.name}</b></>:' no nome do cliente'}.</p>}
+          {limit!==null&&!overLimit&&<p>Limite de crediário disponível: <b>{money(limit)}</b></p>}
         </div>}
+        {overLimit&&<p className={styles.sheetError} role="alert">Limite de crediário insuficiente. Disponível: {money(limit??0)}. Necessário: {money(financed)}. Aumente o “Crédito em loja” no cadastro do cliente.</p>}
         {checkoutError&&<p className={styles.sheetError} role="alert">{checkoutError}</p>}
         <footer className={styles.sheetFoot}>
           <button type="button" className={styles.ghostBtn} onClick={()=>setCheckoutOpen(false)} disabled={saving}>Voltar à venda</button>
-          <button type="button" className={styles.okBtn} onClick={()=>void confirmSale()} disabled={!canConfirm}><SaleIcon.checkCircle size={20}/>{saving?'Finalizando...':condition==='term'?'Confirmar venda a prazo':'Confirmar venda'} <small>(F10)</small></button>
+          <button type="button" className={styles.okBtn} onClick={()=>void confirmSale()} disabled={!canConfirm}><SaleIcon.checkCircle size={20}/>{saving?'Finalizando...':condition==='term'?'Finalizar venda a prazo':'Confirmar venda'} <small>(F10)</small></button>
         </footer>
       </section>
     </div>}
+
+    {registerSeed&&<SaleCustomerRegister seed={registerSeed} onClose={()=>setRegisterSeed(null)} onDone={c=>{setCustomer(c);setRegisterSeed(null);setCheckoutError('')}}/>}
+    {cashMovement&&<SaleCashMovement key={cashMovement} type={cashMovement} onClose={()=>setCashMovement(null)} onOpenCash={()=>{setCashMovement(null);setCashGate({state:'none',forSale:false})}}/>}
+    {cashGate&&<SaleCashOpen {...cashGate} onClose={()=>setCashGate(null)} onOpened={()=>{const next=cashGate.forSale;setCashGate(null);if(next)startCheckout();else setMessage('Caixa aberto.')}} onCloseOld={()=>{setCashGate(null);window.dispatchEvent(new Event('thorgestao:cash-close-request'))}}/>}
   </div>;
 }

@@ -35,11 +35,11 @@ export function SalesCashWorkspace(){
   const [detail,setDetail]=useState<SaleDetail|null>(null);const [detailLoading,setDetailLoading]=useState(false);
 
   const filterPayload=useMemo(()=>({start:toRange(start),end:toRange(end,true),operatorId:operatorId||undefined,branchId:branchId||undefined,operationFilter:operationFilter||undefined}),[start,end,operatorId,branchId,operationFilter]);
-  async function load(){
+  async function load(filters=filterPayload){
     setMessage('');
     const [dashboard,history]=await Promise.all([
-      erpSalesCashDashboard(filterPayload),
-      erpCashClosureHistory({start:filterPayload.start,end:filterPayload.end,operatorId:filterPayload.operatorId,branchId:filterPayload.branchId}),
+      erpSalesCashDashboard(filters),
+      erpCashClosureHistory({start:filters.start,end:filters.end,operatorId:filters.operatorId,branchId:filters.branchId}),
     ]);
     if(!dashboard.ok){setMessage(text(dashboard.error||'Não foi possível carregar as operações.'));return;}
     setData({sessions:dashboard.sessions,operations:dashboard.operations,operators:dashboard.operators,branches:dashboard.branches,summary:dashboard.summary});
@@ -47,7 +47,7 @@ export function SalesCashWorkspace(){
   }
   useEffect(()=>{startTransition(()=>{void load()})},[]);
   function applyFilters(){startTransition(()=>{void load()})}
-  function preset(kind:'day'|'month'|'year'){const [a,b]=periodRange(kind);setStart(a);setEnd(b);setTimeout(()=>startTransition(()=>{void load()}),0)}
+  function preset(kind:'day'|'month'|'year'){const [a,b]=periodRange(kind);setStart(a);setEnd(b);startTransition(()=>{void load({...filterPayload,start:toRange(a),end:toRange(b,true)})})}
   function openClose(session:Row){setCashModal(session);setClosing(num(session.expected_cash).toFixed(2));setReason('')}
   async function confirmClose(){if(!cashModal)return;const amount=Number(String(closing).replace(',','.'));if(!Number.isFinite(amount)||amount<0){setMessage('Informe um valor contado válido.');return;}const r=await erpCashManagementClose(text(cashModal.id),amount,reason||'Fechamento realizado pelo módulo Vendas do Gestão');if(!r.ok){setMessage(text(r.error||'Não foi possível fechar o caixa.'));return;}setMessage(`Caixa fechado. Esperado: ${money(r.expected)} · Contado: ${money(r.closing)} · Diferença: ${money(r.difference)}.`);setCashModal(null);setClosing('');setReason('');await load();}
 
