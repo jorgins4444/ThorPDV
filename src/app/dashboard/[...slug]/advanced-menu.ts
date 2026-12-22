@@ -140,6 +140,7 @@ export const settingsGroup: MenuGroup = { key: 'configuracoes', label: 'Configur
   ] },
   { title: 'Sistema', items: [
     { label: 'Configurações Operacionais', href: '/dashboard/configuracoes', module: 'administration', keywords: 'filial smartpos' },
+    { label: 'Temas', href: '/dashboard/configuracoes/temas', module: 'administration', keywords: 'tema aparência cores visual layout personalizar' },
     { label: 'Integrações', href: '/dashboard/integracoes', module: 'integrations' },
   ] },
 ] };

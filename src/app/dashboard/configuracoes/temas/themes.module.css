@@ -1,0 +1,139 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
+  padding: 16px 20px 22px;
+}
+
+.grid .option {
+  display: grid !important;
+  gap: 12px;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 12px !important;
+  border: 2px solid var(--color-border, #e8e4eb) !important;
+  border-radius: 18px !important;
+  background: #ffffff !important;
+  color: inherit !important;
+  font: inherit;
+  text-align: left;
+  box-shadow: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.option:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(38, 30, 74, 0.1);
+}
+
+.option:focus-visible {
+  outline: 3px solid var(--color-focus-ring, rgba(134, 80, 220, 0.3));
+  outline-offset: 2px;
+}
+
+.grid .active {
+  border-color: #16a34a !important;
+  box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.14);
+}
+
+.preview {
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  height: 150px;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.previewSidebar {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  padding: 14px 9px;
+}
+
+.previewSidebar i {
+  display: block;
+  height: 9px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.previewSidebar i:first-child {
+  height: 13px;
+}
+
+.previewBody {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px;
+}
+
+.previewTitle {
+  display: block;
+  width: 60%;
+  height: 10px;
+  border-radius: 5px;
+  background: #1f1d2e;
+}
+
+.previewBanner {
+  display: block;
+  height: 26px;
+  border-radius: 8px;
+}
+
+.previewCards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.previewCards span {
+  display: block;
+  height: 44px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-top: 3px solid;
+}
+
+.info {
+  display: grid;
+  gap: 4px;
+  padding: 0 4px 4px;
+}
+
+.info strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+
+.info em {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #e7f7ee;
+  color: #12853c;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.info small {
+  color: var(--color-text-muted, #777381);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.message {
+  margin: 12px 20px 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #e7f7ee;
+  color: #12853c;
+  font-weight: 700;
+}
