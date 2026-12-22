@@ -336,7 +336,7 @@ function ProductEditor({row,products,groups,classes,suppliers,modifiers,branches
       <label><span>Chama modificadores</span><YesNo value={draft.modifiers_enabled} onChange={v=>set('modifiers_enabled',v)}/></label>
       <label><span>Permite desconto</span><YesNo value={draft.allow_discount} onChange={v=>set('allow_discount',v)}/></label>
       <label><span>Incide acréscimo</span><YesNo value={draft.apply_surcharge} onChange={v=>set('apply_surcharge',v)}/></label>
-      <label><span>Auto-atendimento</span><YesNo value={draft.self_service} onChange={v=>set('self_service',v)}/></label>
+      <label><span>Autorizar no autoatendimento (totem)</span><YesNo value={draft.self_service} onChange={v=>set('self_service',v)}/></label>
       <label><span>Favorito</span><YesNo value={draft.favorite} onChange={v=>set('favorite',v)}/></label>
       <label><span>Venda +18</span><YesNo value={draft.age_restricted} onChange={v=>set('age_restricted',v)}/></label>
       <label><span>Balança etiquetadora</span><YesNo value={draft.label_scale} onChange={v=>set('label_scale',v)}/></label>

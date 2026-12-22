@@ -32,3 +32,22 @@
 .checks { display: flex; flex-wrap: wrap; gap: 12px 22px; }
 .checks label { display: inline-flex; align-items: center; gap: 9px; min-height: 32px; font-size: 14px; }
 @media (max-width: 560px) { .block { padding: 16px; } .row { flex-direction: column; } }
+
+/* Lista de produtos do totem */
+.filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 220px) minmax(150px, 240px); gap: 10px; }
+.page:is(#ss, .page) .filters select { width: 100% !important; height: 44px !important; padding: 0 12px !important; border: 1px solid var(--ui-line) !important; border-radius: 10px !important; background: #fff !important; color: var(--ui-ink) !important; font-size: 14px !important; }
+.picked { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--ui-tint); font-size: 14px; }
+.picked > span { flex: 1; }
+.page:is(#ss, .page) td.wide { white-space: normal; min-width: 200px; }
+.page:is(#ss, .page) .flip { position: relative; width: 48px !important; min-width: 48px !important; height: 28px !important; min-height: 28px !important; padding: 0 !important; border: 0 !important; border-radius: 14px !important; background: #cbd5e1 !important; cursor: pointer; vertical-align: middle; }
+.flip i { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, .3); transition: transform .15s; }
+.page:is(#ss, .page) .flip[aria-checked="true"] { background: #16a34a !important; }
+.flip[aria-checked="true"] i { transform: translateX(20px); }
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; font-size: 14px; color: var(--ui-muted); }
+@media (max-width: 720px) { .filters { grid-template-columns: minmax(0, 1fr); } }
+.page:is(#ss, .page) .list { color-scheme: light; }
+.page:is(#ss, .page) .list table { table-layout: auto !important; min-width: 640px; }
+.page:is(#ss, .page) .list :is(th, td) { width: auto; word-break: normal !important; overflow-wrap: normal !important; }
+.page:is(#ss, .page) .list :is(th, td):first-child { width: 44px; }
+.page:is(#ss, .page) .list td.wide { width: 45%; overflow-wrap: anywhere !important; }
+.page:is(#ss, .page) .list td.wide b { display: block; min-width: 200px; }
