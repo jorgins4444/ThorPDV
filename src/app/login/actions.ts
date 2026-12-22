@@ -1,6 +1,6 @@
 'use server';
 
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 
@@ -41,6 +41,15 @@ export async function login(formData: FormData) {
       ? loginErrors[result.error]
       : 'Email ou senha inválidos.';
     redirect(`/login?error=${encodeURIComponent(message)}`);
+  }
+
+  // No subdomínio de uma base, só entram usuários dessa base.
+  const host = (await headers()).get('host') ?? '';
+  const { data: hostData } = await supabase.rpc('erp_session_host_check', { p_token: result.session_token, p_host: host });
+  const hostCheck = hostData as { ok?: boolean; allowed?: boolean } | null;
+  if (hostCheck?.ok && hostCheck.allowed === false) {
+    await supabase.rpc('temp_logout', { p_token: result.session_token });
+    redirect(`/login?error=${encodeURIComponent('Este usuário não pertence a esta empresa. Use o endereço da sua empresa.')}`);
   }
 
   const cookieStore = await cookies();
