@@ -1,9 +1,19 @@
+import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { isTransient } from './rules';
 
 export const SESSION_COOKIE = 'thorpdv_test_session';
 export const KIOSK_COOKIE = 'thor_autoatendimento';
+export const KIOSK_NAME_COOKIE = 'thor_autoatendimento_nome';
+
+/** Grava o totem no aparelho. 400 dias é o máximo que os navegadores aceitam; o totem renova cada vez que abre. */
+export async function rememberKiosk(token: string, name: string) {
+  const jar = await cookies();
+  const options = { httpOnly: true, secure: true, sameSite: 'strict', path: '/', maxAge: 60 * 60 * 24 * 400 } as const;
+  jar.set(KIOSK_COOKIE, token, options);
+  jar.set(KIOSK_NAME_COOKIE, name, options);
+}
 
 type Result = { ok?: boolean; error?: string; retry?: boolean; [key: string]: unknown };
 
