@@ -1,7 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { orderCustomerSearch, orderProductSearch } from './order-search-actions';
+import { SearchPick, type Option } from './search-pick';
 import { salesOrderCancel, salesOrderDetail, salesOrderList, salesOrderSave } from './sales-order-actions';
 
 type Row=Record<string,unknown>;
@@ -11,7 +13,10 @@ const money=(v:unknown)=>new Intl.NumberFormat('pt-BR',{style:'currency',currenc
 const n=(v:unknown)=>{const x=Number(v??0);return Number.isFinite(x)?x:0};
 const s=(v:unknown)=>String(v??'');
 
-export function SalesOrderWorkspace({initialOrders,customers,sellers,catalog,salesOptions}:{initialOrders:Row[];customers:Row[];sellers:Row[];catalog:Row[];salesOptions:SalesOptions}){
+const customerOption=(c:Row):Option=>({id:s(c.id),title:s(c.name),detail:[s(c.document),s(c.phone)].filter(Boolean).join(' · ')||'Sem CPF/CNPJ',row:c});
+const productOption=(p:Row):Option=>({id:s(p.id),title:s(p.name),detail:`Cód. ${s(p.product_code||'—')} · ${money(p.effective_price??p.sale_price)} · ${s(p.unit||'UN')}`,row:p});
+
+export function SalesOrderWorkspace({initialOrders,sellers,salesOptions}:{initialOrders:Row[];sellers:Row[];salesOptions:SalesOptions}){
   const methods=salesOptions.payment_methods.filter(x=>x.active!==false&&s(x.code)!=='term_sale');
   const terms=salesOptions.payment_terms.filter(x=>x.active!==false);
   const brands=salesOptions.card_brands.filter(x=>x.active!==false);
@@ -25,9 +30,9 @@ export function SalesOrderWorkspace({initialOrders,customers,sellers,catalog,sal
 
   const [orders,setOrders]=useState(initialOrders);
   const [editing,setEditing]=useState('');
-  const [customer,setCustomer]=useState('');
+  const [customer,setCustomer]=useState<{id:string;title:string;detail?:string}|null>(null);
   const [seller,setSeller]=useState('');
-  const [product,setProduct]=useState('');
+  const [product,setProduct]=useState<Option|null>(null);
   const [qty,setQty]=useState(1);
   const [itemDiscount,setItemDiscount]=useState(0);
   const [cart,setCart]=useState<Cart[]>([]);
@@ -43,6 +48,7 @@ export function SalesOrderWorkspace({initialOrders,customers,sellers,catalog,sal
   const [message,setMessage]=useState('');
   const [search,setSearch]=useState('');
   const [saving,setSaving]=useState(false);
+  const qtyRef=useRef<HTMLInputElement>(null);
 
   const subtotal=useMemo(()=>cart.reduce((a,i)=>a+i.quantity*i.unit_price-i.discount,0),[cart]);
   const total=Math.max(subtotal-discount+surcharge,0);
@@ -50,8 +56,8 @@ export function SalesOrderWorkspace({initialOrders,customers,sellers,catalog,sal
   const selectedInstallment=creditInstallments.find(x=>n(x.installments)===cardInstallments);
   const isCard=paymentMethod==='debit_card'||paymentMethod==='credit_card';
 
-  function newOrder(){setEditing('');setCustomer('');setSeller('');setProduct('');setQty(1);setItemDiscount(0);setCart([]);setDiscount(0);setSurcharge(0);setCondition('immediate');setPaymentMethod(s(defaultMethod?.code||''));setTermId('');setCardBrand(s(defaultBrand?.code||''));setCardAcquirer(s(defaultAcquirer?.cnpj||''));setCardInstallments(Math.max(n(defaultCreditInstallment?.installments),1));setNotes('');setMessage('');}
-  function addItem(){const p=catalog.find(x=>s(x.id)===product);if(!p)return;if(qty<=0){setMessage('Quantidade deve ser maior que zero.');return;}const price=n(p.effective_price??p.sale_price);if(itemDiscount>qty*price){setMessage('Desconto do item maior que o valor do item.');return;}setCart(c=>[...c,{product_id:s(p.id),product_code:s(p.product_code),sku:s(p.sku),name:s(p.name),unit:s(p.unit||'UN'),quantity:qty,unit_price:price,discount:itemDiscount}]);setProduct('');setQty(1);setItemDiscount(0);setMessage('');}
+  function newOrder(){setEditing('');setCustomer(null);setSeller('');setProduct(null);setQty(1);setItemDiscount(0);setCart([]);setDiscount(0);setSurcharge(0);setCondition('immediate');setPaymentMethod(s(defaultMethod?.code||''));setTermId('');setCardBrand(s(defaultBrand?.code||''));setCardAcquirer(s(defaultAcquirer?.cnpj||''));setCardInstallments(Math.max(n(defaultCreditInstallment?.installments),1));setNotes('');setMessage('');}
+  function addItem(){const p=product?.row;if(!p)return;if(qty<=0){setMessage('Quantidade deve ser maior que zero.');return;}const price=n(p.effective_price??p.sale_price);if(itemDiscount>qty*price){setMessage('Desconto do item maior que o valor do item.');return;}setCart(c=>[...c,{product_id:s(p.id),product_code:s(p.product_code),sku:s(p.sku),name:s(p.name),unit:s(p.unit||'UN'),quantity:qty,unit_price:price,discount:itemDiscount}]);setProduct(null);setQty(1);setItemDiscount(0);setMessage('');}
   async function refresh(q=search){const r=await salesOrderList(q);if(r.ok)setOrders(r.data);else setMessage(s(r.error||'Falha ao carregar pedidos.'));}
 
   async function save(){
@@ -65,7 +71,7 @@ export function SalesOrderWorkspace({initialOrders,customers,sellers,catalog,sal
     if(condition==='immediate'&&paymentMethod==='credit_card'&&!selectedInstallment){setMessage('Selecione uma quantidade de parcelas de crédito habilitada em Opções de Vendas.');return;}
     setSaving(true);
     const r=await salesOrderSave({
-      id:editing||null,customer_id:customer,seller_user_id:seller||null,
+      id:editing||null,customer_id:customer.id,seller_user_id:seller||null,
       payment_condition:condition,payment_method:condition==='immediate'?paymentMethod:null,
       payment_term_id:condition==='term'?termId:null,
       card_brand_code:condition==='immediate'&&isCard?cardBrand:null,
@@ -81,7 +87,7 @@ export function SalesOrderWorkspace({initialOrders,customers,sellers,catalog,sal
 
   async function loadOrder(id:string){
     const r=await salesOrderDetail(id);if(!r.ok||!r.order){setMessage(s(r.error||'Pedido não encontrado.'));return;}
-    const o=r.order;setEditing(s(o.id));setCustomer(s(o.customer_id));setSeller(s(o.seller_user_id));setCondition(s(o.payment_condition)==='term'?'term':'immediate');setPaymentMethod(s(o.payment_method)||s(defaultMethod?.code||''));setTermId(s(o.payment_term_id));setCardBrand(s(o.card_brand_code)||s(defaultBrand?.code||''));setCardAcquirer(s(o.card_acquirer_cnpj)||s(defaultAcquirer?.cnpj||''));setCardInstallments(Math.max(n(o.card_installments)||n(defaultCreditInstallment?.installments),1));setDiscount(n(o.discount));setSurcharge(n(o.surcharge));setNotes(s(o.notes));setCart((Array.isArray(o.items)?o.items:[]).map(x=>{const i=x as Row;return{product_id:s(i.product_id),product_code:s(i.product_code),sku:s(i.sku),name:s(i.name),unit:s(i.unit||'UN'),quantity:n(i.quantity),unit_price:n(i.unit_price),discount:n(i.discount)}}));setMessage(`Editando pedido nº ${s(o.number)}.`);window.scrollTo({top:0,behavior:'smooth'});
+    const o=r.order;setEditing(s(o.id));setCustomer(o.customer_id?{id:s(o.customer_id),title:s(o.customer_name)||s(orders.find(x=>s(x.id)===id)?.customer_name)||'Cliente do pedido',detail:s(o.customer_document)}:null);setSeller(s(o.seller_user_id));setCondition(s(o.payment_condition)==='term'?'term':'immediate');setPaymentMethod(s(o.payment_method)||s(defaultMethod?.code||''));setTermId(s(o.payment_term_id));setCardBrand(s(o.card_brand_code)||s(defaultBrand?.code||''));setCardAcquirer(s(o.card_acquirer_cnpj)||s(defaultAcquirer?.cnpj||''));setCardInstallments(Math.max(n(o.card_installments)||n(defaultCreditInstallment?.installments),1));setDiscount(n(o.discount));setSurcharge(n(o.surcharge));setNotes(s(o.notes));setCart((Array.isArray(o.items)?o.items:[]).map(x=>{const i=x as Row;return{product_id:s(i.product_id),product_code:s(i.product_code),sku:s(i.sku),name:s(i.name),unit:s(i.unit||'UN'),quantity:n(i.quantity),unit_price:n(i.unit_price),discount:n(i.discount)}}));setMessage(`Editando pedido nº ${s(o.number)}.`);window.scrollTo({top:0,behavior:'smooth'});
   }
   async function cancel(id:string){const r=await salesOrderCancel(id);if(r.ok){setMessage('Pedido cancelado.');if(editing===id)newOrder();await refresh();}else setMessage(s(r.error||'Não foi possível cancelar.'));}
 
@@ -89,8 +95,8 @@ export function SalesOrderWorkspace({initialOrders,customers,sellers,catalog,sal
 
   return <div className="erp-so-shell">
     <section className="erp-module-card erp-so-form"><div className="erp-so-head"><div><small>{editing?'EDIÇÃO':'NOVO PEDIDO'}</small><h2>{editing?'Editar pedido de venda':'Pedido de venda'}</h2><p>O pedido registra a negociação sem movimentar estoque ou financeiro. As formas e condições disponíveis vêm de Administrativo → Configurações → Opções de Vendas.</p></div><button className="erp-ghost" onClick={newOrder}>Limpar / Novo</button></div>
-      <div className="erp-so-grid"><label>Cliente obrigatório<select value={customer} onChange={e=>setCustomer(e.target.value)}><option value="">Selecione o cliente...</option>{customers.filter(x=>x.active!==false).map(x=><option key={s(x.id)} value={s(x.id)}>{s(x.name)}{x.document?` — ${s(x.document)}`:''}</option>)}</select></label><label>Vendedor (opcional)<select value={seller} onChange={e=>setSeller(e.target.value)}><option value="">Sem vendedor identificado</option>{sellers.map(x=><option key={s(x.id)} value={s(x.id)}>{s(x.name)}</option>)}</select></label></div>
-      <div className="erp-so-add"><label>Produto<select value={product} onChange={e=>setProduct(e.target.value)}><option value="">Selecione...</option>{catalog.map(p=><option key={s(p.id)} value={s(p.id)}>Cód. {s(p.product_code||'—')} · {s(p.name)} · {money(p.effective_price??p.sale_price)} · {s(p.unit||'UN')}</option>)}</select></label><label>Qtd.<input type="number" min="0.001" step="0.001" value={qty} onChange={e=>setQty(n(e.target.value))}/></label><label>Desc. item<input type="number" min="0" step="0.01" value={itemDiscount} onChange={e=>setItemDiscount(n(e.target.value))}/></label><button className="erp-primary" onClick={addItem} disabled={!product}>Adicionar</button></div>
+      <div className="erp-so-grid"><SearchPick label="Cliente obrigatório" placeholder="Digite o nome, CPF/CNPJ ou telefone" picked={customer} search={orderCustomerSearch} toOption={customerOption} onPick={o=>{setCustomer({id:o.id,title:o.title,detail:o.detail});setMessage('');}} onClear={()=>setCustomer(null)}/><label>Vendedor (opcional)<select value={seller} onChange={e=>setSeller(e.target.value)}><option value="">Sem vendedor identificado</option>{sellers.map(x=><option key={s(x.id)} value={s(x.id)}>{s(x.name)}</option>)}</select></label></div>
+      <div className="erp-so-add"><SearchPick label="Produto" placeholder="Digite o nome ou o código" picked={product} search={orderProductSearch} toOption={productOption} onPick={o=>{setProduct(o);setMessage('');qtyRef.current?.focus();qtyRef.current?.select();}} onClear={()=>setProduct(null)}/><label>Qtd.<input ref={qtyRef} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addItem();}}} type="number" min="0.001" step="0.001" value={qty} onChange={e=>setQty(n(e.target.value))}/></label><label>Desc. item<input type="number" min="0" step="0.01" value={itemDiscount} onChange={e=>setItemDiscount(n(e.target.value))}/></label><button className="erp-primary" onClick={addItem} disabled={!product}>Adicionar</button></div>
       <div className="erp-table-scroll"><table className="erp-data-table"><thead><tr><th>Cód.</th><th>Referência</th><th>Produto</th><th>Qtd./UN</th><th>Unitário</th><th>Desconto</th><th>Total</th><th></th></tr></thead><tbody>{cart.length?cart.map((i,idx)=><tr key={`${i.product_id}-${idx}`}><td>{i.product_code||'—'}</td><td>{i.sku||'—'}</td><td>{i.name}</td><td>{i.quantity} {i.unit}</td><td>{money(i.unit_price)}</td><td>{money(i.discount)}</td><td><strong>{money(i.quantity*i.unit_price-i.discount)}</strong></td><td><button className="erp-row-action" onClick={()=>setCart(c=>c.filter((_,x)=>x!==idx))}>Remover</button></td></tr>):<tr><td colSpan={8} className="erp-empty">Adicione os produtos desejados pelo cliente.</td></tr>}</tbody></table></div>
       <div className="erp-so-negotiation"><div className="erp-so-values"><label>Desconto geral<input type="number" min="0" step="0.01" value={discount} onChange={e=>setDiscount(n(e.target.value))}/></label><label>Acréscimo<input type="number" min="0" step="0.01" value={surcharge} onChange={e=>setSurcharge(n(e.target.value))}/></label><div><span>Subtotal</span><b>{money(subtotal)}</b></div><div className="total"><span>Total</span><strong>{money(total)}</strong></div></div>
         <div className="erp-so-payment"><div className="erp-so-condition"><button className={condition==='immediate'?'active':''} onClick={()=>setCondition('immediate')}>À vista</button><button className={condition==='term'?'active':''} onClick={()=>setCondition('term')}>Venda a Prazo</button></div>

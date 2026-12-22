@@ -1,0 +1,13 @@
+/* Pesquisa ao digitar. `.pick:is(#sp, .pick)` conta como id e vence as folhas antigas. */
+.pick { position: relative; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.pick:is(#sp, .pick) .label { display: block; font-size: 12px; font-weight: 700; color: #354b45; }
+.pick:is(#sp, .pick) input { width: 100% !important; height: 44px !important; padding: 0 12px !important; border: 1px solid #c9d3e2 !important; border-radius: 10px !important; background: #fff !important; color: #14213a !important; font-size: 15px !important; }
+.chosen { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 4px 6px 4px 12px; border: 1px solid #c9d3e2; border-radius: 10px; background: #f5f7fb; color: #14213a; }
+.chosen span { display: grid; min-width: 0; }
+.chosen b, .list b { font-size: 14px; overflow-wrap: anywhere; }
+.chosen small, .list small { font-size: 12px; color: #56647c; }
+.pick:is(#sp, .pick) .chosen button { flex: none; width: auto !important; min-height: 34px !important; padding: 0 12px !important; border: 1px solid #c9d3e2 !important; border-radius: 8px !important; background: #fff !important; color: #14213a !important; font-size: 13px !important; font-weight: 700 !important; cursor: pointer; }
+.list { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 40; max-height: 340px; overflow-y: auto; padding: 6px; border: 1px solid #d5deea; border-radius: 12px; background: #fff; color: #14213a; box-shadow: 0 16px 40px rgba(15, 30, 60, .2); }
+.list > div { display: grid; gap: 2px; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.on { background: #e9effa; }
+.pick:is(#sp, .pick) .list p { margin: 0; padding: 10px; font-size: 14px; color: #56647c; }
