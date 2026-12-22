@@ -2,6 +2,7 @@
 
 import { FormEvent, useMemo, useState } from 'react';
 import { erpCreateSale, erpLoad, erpSave } from './actions';
+import { ActButton, KitIcon, KpiCards, Pager, StatePill, TotalsBar, usePaging } from './list-kit';
 import { AdvancedShell } from './advanced-shell';
 
 type Row = Record<string, unknown>;
@@ -84,6 +85,8 @@ export function ModuleClient({ slug, resource, initialData, lookups }: { slug:st
   const config=configFor(slug); const [rows,setRows]=useState<Row[]>(initialData); const [search,setSearch]=useState(''); const [modal,setModal]=useState(slug.endsWith('/novo')); const [editing,setEditing]=useState<Row|null>(null); const [saving,setSaving]=useState(false); const [message,setMessage]=useState('');
   const filtered=useMemo(()=>{ let data=rows; if(slug==='financeiro/receber'||slug==='financeiro/receber/novo') data=data.filter(r=>r.entry_type==='receivable'); if(slug==='financeiro/pagar'||slug==='financeiro/pagar/novo') data=data.filter(r=>r.entry_type==='payable'); if(slug==='estoque/ajustes')data=data.filter(r=>r.movement_type==='adjustment'); if(slug==='estoque/transferencias')data=data.filter(r=>r.movement_type==='transfer'); return data; },[rows,slug]);
   const totalValue=useMemo(()=>filtered.reduce((s,r)=>s+Number(r.total??r.amount??r.revenue??r.stock_value??0),0),[filtered]);
+  const validCount=filtered.filter(r=>r.active!==false&&r.status!=='cancelled').length;
+  const paging=usePaging(filtered);
   const refresh=async(q?:string)=>{const res=await erpLoad(resource,q); if(res.ok)setRows(res.data); else setMessage(String(res.error??'Erro ao carregar'));};
   const openNew=()=>{setEditing(null);setModal(true);setMessage('');};
   const openEdit=(row:Row)=>{setEditing(row);setModal(true);setMessage('');};
@@ -95,12 +98,25 @@ export function ModuleClient({ slug, resource, initialData, lookups }: { slug:st
   const subtitle=slug==='vendas/nova'?'Venda integrada a estoque, pagamentos e financeiro.':config.subtitle;
   return <AdvancedShell title={title} subtitle={subtitle} activePath={`/dashboard/${slug}`}>
     {slug==='vendas/nova'?<SaleScreen lookups={lookups}/>:<>
-      <div className="erp-module-kpis"><article><span>Registros</span><strong>{filtered.length}</strong><small>no módulo atual</small></article><article><span>Ativos / válidos</span><strong>{filtered.filter(r=>r.active!==false&&r.status!=='cancelled').length}</strong><small>registros disponíveis</small></article><article><span>Valor consolidado</span><strong>{formatValue(totalValue,'currency')}</strong><small>quando aplicável</small></article><article><span>Integração</span><strong>Online</strong><small>Supabase conectado</small></article></div>
-      <section className="erp-module-card"><div className="erp-module-toolbar"><form onSubmit={doSearch} className="erp-search"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar neste módulo..."/><button type="submit">Buscar</button></form><div className="erp-toolbar-actions">{config.kind==='report'&&<button className="erp-ghost" onClick={()=>window.print()}>Imprimir / PDF</button>}<button className="erp-ghost" onClick={exportCsv}>Exportar CSV</button>{!config.readOnly&&config.addLabel&&<button className="erp-primary" onClick={openNew}>+ {config.addLabel}</button>}</div></div>
-        {message&&<p className="erp-message">{message}</p>}
-        <div className="erp-table-scroll"><table className="erp-data-table"><thead><tr>{config.columns.map(c=><th key={c.key}>{c.label}</th>)}{!config.readOnly&&<th>Ações</th>}</tr></thead><tbody>{filtered.length===0?<tr><td colSpan={config.columns.length+1} className="erp-empty">Nenhum registro encontrado. Use o botão de cadastro para começar.</td></tr>:filtered.map((row,index)=><tr key={String(row.id??index)}>{config.columns.map(c=><td key={c.key}>{(c.format==='boolean'||c.format==='status')?<span className={`erp-pill ${String(row[c.key])==='false'||row[c.key]===false||['cancelled','overdue','inactive','closed'].includes(String(row[c.key]))?'danger':''}`}>{formatValue(row[c.key],c.format)}</span>:formatValue(row[c.key],c.format)}</td>)}{!config.readOnly&&<td><button className="erp-row-action" onClick={()=>openEdit(row)}>Editar</button></td>}</tr>)}</tbody></table></div>
-        <footer className="erp-table-footer"><span>Exibindo {filtered.length} registro(s)</span><span>Dados integrados ao tenant e filial atuais</span></footer>
+      {message&&<div className="lk-note" role="status"><span>{message}</span><button type="button" onClick={()=>setMessage('')} aria-label="Fechar aviso">×</button></div>}
+      <KpiCards items={[
+        {label:'Registros',value:filtered.length,icon:'layers',tone:'blue'},
+        {label:'Ativos / válidos',value:validCount,icon:'check',tone:'green'},
+        {label:'Inativos / cancelados',value:filtered.length-validCount,icon:'stop',tone:'orange'},
+        {label:'Valor consolidado',value:formatValue(totalValue,'currency'),icon:'coins',tone:'purple'},
+      ]}/>
+      <section className="lk-bar" aria-label="Filtros da lista">
+        <form onSubmit={doSearch} className="lk-find"><KitIcon name="loupe"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar neste cadastro e teclar Enter" aria-label="Pesquisar neste cadastro"/></form>
+        <div className="lk-end">{config.kind==='report'&&<button type="button" className="lk-plain" onClick={()=>window.print()}><KitIcon name="printer"/>Imprimir / PDF</button>}<button type="button" className="lk-plain" onClick={exportCsv}><KitIcon name="download"/>Exportar CSV</button><button type="button" className="lk-plain" onClick={()=>void refresh(search)}><KitIcon name="refresh"/>Atualizar</button>{!config.readOnly&&config.addLabel&&<button type="button" className="lk-main" onClick={openNew}><KitIcon name="plus"/>{config.addLabel}</button>}</div>
       </section>
+      <section className="lk-box">
+        <div className="lk-scroll"><table className="lk-grid"><thead><tr>{config.columns.map(c=><th key={c.key} className={c.format==='currency'?'lk-n':undefined}>{c.label}</th>)}{!config.readOnly&&<th className="lk-c lk-line">Ações</th>}</tr></thead><tbody>
+          {filtered.length===0&&<tr><td colSpan={config.columns.length+1} className="lk-none"><b>Nenhum registro encontrado</b>{config.readOnly?'Ajuste a pesquisa.':'Use o botão de cadastro para começar.'}</td></tr>}
+          {paging.visible.map((row,index)=><tr key={String(row.id??index)}>{config.columns.map((c,n)=><td key={c.key} className={c.format==='currency'?'lk-n':undefined}>{(c.format==='boolean'||c.format==='status')?<StatePill tone={String(row[c.key])==='false'||['cancelled','overdue','inactive','closed'].includes(String(row[c.key]))?(String(row[c.key])==='overdue'?'bad':'off'):'ok'}>{formatValue(row[c.key],c.format)}</StatePill>:n===0?<b>{formatValue(row[c.key],c.format)}</b>:formatValue(row[c.key],c.format)}</td>)}{!config.readOnly&&<td className="lk-c lk-line"><div className="lk-acts"><ActButton icon="pencil" label="Editar registro" onClick={()=>openEdit(row)}/></div></td>}</tr>)}
+        </tbody></table></div>
+        <TotalsBar count={filtered.length} totals={totalValue?[{label:'Total',value:formatValue(totalValue,'currency'),tone:'blue'}]:[]}/>
+      </section>
+      <Pager page={paging.page} pages={paging.pages} size={paging.size} onPage={paging.setPage} onSize={paging.setSize}/>
     </>}
     {modal&&<div className="erp-modal-backdrop" onMouseDown={()=>setModal(false)}><div className="erp-modal" onMouseDown={e=>e.stopPropagation()}><div className="erp-modal-head"><div><h2>{editing?'Editar registro':config.addLabel??'Novo registro'}</h2><p>{config.subtitle}</p></div><button onClick={()=>setModal(false)}>×</button></div><form onSubmit={submit}><div className="erp-form-grid">{config.fields.map(field=>{const value=editing?.[field.key]??(field.key==='active'?'true':'');const options=field.options??(field.lookup?(lookups[field.lookup]??[]).map(r=>[String(r.id),String(r[field.optionLabel??'name'])] as [string,string]):undefined);return <label key={field.key} className={field.type==='textarea'?'wide':''}>{field.label}{field.type==='textarea'?<textarea name={field.key} defaultValue={field.key==='permissions_text'&&editing?.permissions?Object.keys(editing.permissions as Record<string,unknown>).join(', '):String(value??'')} placeholder={field.placeholder}/>:field.type==='select'?<select name={field.key} defaultValue={String(value??'')} required={field.required}><option value="">Selecione...</option>{options?.map(([v,l])=><option value={v} key={v}>{l}</option>)}</select>:<input name={field.key} type={field.type??'text'} step={field.type==='number'?'0.01':undefined} defaultValue={String(value??'')} placeholder={field.placeholder} required={field.required}/>}</label>})}</div><div className="erp-modal-actions"><button type="button" className="erp-ghost" onClick={()=>setModal(false)}>Cancelar</button><button className="erp-primary" disabled={saving}>{saving?'Salvando...':'Salvar'}</button></div></form></div></div>}
   </AdvancedShell>;

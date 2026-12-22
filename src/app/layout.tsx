@@ -12,6 +12,8 @@ import './cash-closure-history.css';
 import './cash-closure-practical.css';
 // Temas por último: sobrepõem as folhas antigas.
 import './themes.css';
+// Modelo único das telas (cabeçalho, indicadores, filtros e tabelas).
+import './screens.css';
 import { ThorFeedbackCenter } from './thor-feedback-center';
 import { THEME_BOOT_SCRIPT } from '@/lib/themes';
 

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, type ReactNode } from 'react';
 import { logout } from '../actions';
+import { ErpIcon } from './erp-icons';
 import { useErpShell } from './erp-shell-frame';
 import styles from './erp-shell.module.css';
 
@@ -51,7 +52,7 @@ export function AdvancedShell({ title, subtitle, activePath, children, backHref 
             </ol>
           </nav>
         ) : <Link href={backHref} className="erp-back" prefetch={false}>← {backLabel}</Link>}
-        <h1>{title}</h1><p>{subtitle}</p>
+        <div className="lk-title"><span aria-hidden="true"><ErpIcon name={breadcrumb?.icon ?? 'home'} size={34}/></span><div><h1>{title}</h1><p>{subtitle}</p></div></div>
       </div>
       <div className="erp-module-user">
         <div className="erp-user-dot" aria-hidden="true">{initials(email)}</div>

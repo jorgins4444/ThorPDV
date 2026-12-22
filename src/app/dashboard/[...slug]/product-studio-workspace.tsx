@@ -1,6 +1,7 @@
 'use client';
 
 import { ChangeEvent, useEffect, useMemo, useState, useTransition } from 'react';
+import { KitIcon, KpiCards, Pager, TotalsBar } from './list-kit';
 import { ProductFiscalEditor } from './product-fiscal-editor';
 import { RTC_CST_OPTIONS } from '../../../lib/fiscal/rtc-tax-table';
 import {
@@ -115,7 +116,7 @@ type BulkState={ncmEnabled:boolean;ncm:string;group_id:string;brand_id:string;ta
 const emptyBulk=():BulkState=>({ncmEnabled:false,ncm:'',group_id:'__keep__',brand_id:'__keep__',tax_situation:'__keep__',is_weighable:'__keep__'});
 
 export function ProductStudioWorkspace({initialProducts,initialTotal=initialProducts.length,groups,classes,suppliers,modifiers,branches,brands=[],categories=[]}:{initialProducts:Row[];initialTotal?:number;groups:Row[];classes:Row[];suppliers:Row[];modifiers:Row[];branches:Row[];brands?:Row[];categories?:Row[]}){
-  const pageSize=10;
+  const [pageSize,setPageSize]=useState(10);
   const [products,setProducts]=useState(initialProducts);
   const [total,setTotal]=useState(initialTotal);
   const [search,setSearch]=useState('');
@@ -133,11 +134,9 @@ export function ProductStudioWorkspace({initialProducts,initialTotal=initialProd
 
   const pageIds=products.map(p=>text(p.id)).filter(Boolean);
   const allPageSelected=pageIds.length>0&&pageIds.every(id=>selected.has(id));
-  const from=total===0?0:offset+1;
-  const to=Math.min(offset+products.length,total);
 
-  const load=async(nextSearch=appliedSearch,nextFilters=appliedFilters,nextOffset=offset)=>{
-    const result=await productStudioList(nextSearch,nextFilters,pageSize,nextOffset);
+  const load=async(nextSearch=appliedSearch,nextFilters=appliedFilters,nextOffset=offset,size=pageSize)=>{
+    const result=await productStudioList(nextSearch,nextFilters,size,nextOffset);
     if(result.ok){setProducts(result.data);setTotal(result.total);setOffset(result.offset);return result.data;}
     setMessage(text(result.error||'Não foi possível atualizar a lista.'));
     return products;
@@ -153,6 +152,8 @@ export function ProductStudioWorkspace({initialProducts,initialTotal=initialProd
     const clean:ProductListFilters={};setSearch('');setFilters(clean);setAppliedSearch('');setAppliedFilters(clean);resetSelection();setMessage('');await load('',clean,0);
   });
   const changePage=(nextOffset:number)=>startTransition(async()=>{resetSelection();await load(appliedSearch,appliedFilters,Math.max(0,nextOffset));});
+
+  const changeSize=(size:number)=>startTransition(async()=>{setPageSize(size);resetSelection();await load(appliedSearch,appliedFilters,0,size);});
 
   const openEditor=(row:Row|null)=>startTransition(async()=>{
     const catalog=await productStudioList(undefined,{},500,0);
@@ -194,7 +195,13 @@ export function ProductStudioWorkspace({initialProducts,initialTotal=initialProd
 
   if(editing!==undefined)return <ProductEditor key={editing?text(editing.id):'new'} row={editing} products={editorProducts} groups={groups} classes={classes} suppliers={suppliers} modifiers={modifiers} branches={branches} onClose={()=>setEditing(undefined)} onSaved={refresh}/>;
 
-  return <div className="product-studio-list enhanced-product-list">
+  return <div className="product-studio-list enhanced-product-list lk">
+    <KpiCards items={[
+      {label:'Produtos',value:total.toLocaleString('pt-BR'),icon:'box',tone:'blue'},
+      {label:'Categorias',value:categories.length,icon:'layers',tone:'green'},
+      {label:'Marcas',value:brands.length,icon:'tag',tone:'orange'},
+      {label:'Grupos',value:groups.length,icon:'coins',tone:'purple'},
+    ]}/>
     <section className="product-studio-card studio-list-card">
       <div className="studio-list-toolbar">
         <form onSubmit={e=>{e.preventDefault();applySearchAndFilters();}}><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar por descrição, SKU, EAN ou código..."/><button type="submit" aria-label="Pesquisar">Buscar</button></form>
@@ -216,11 +223,12 @@ export function ProductStudioWorkspace({initialProducts,initialTotal=initialProd
       {message&&<div className="studio-message">{message}</div>}
 
       <div className="studio-list-table-wrap"><table className="studio-list-table enhanced-product-table"><thead><tr><th className="select-col"><input type="checkbox" checked={allPageSelected} onChange={togglePage} aria-label="Selecionar todos desta página"/></th><th>Ações</th><th>Descrição</th><th>SKU</th><th>Venda</th><th>Estoque</th><th>UN</th><th>Categoria</th><th>Marca</th><th>Grupo</th><th>NCM</th><th>Situação tributária</th><th>Tipo</th><th>Ativo</th></tr></thead><tbody>
-        {products.length===0?<tr><td colSpan={14} className="studio-empty">Nenhum produto encontrado.</td></tr>:products.map(p=>{const id=text(p.id);return <tr key={id} className={selected.has(id)?'selected-row':''}><td className="select-col"><input type="checkbox" checked={selected.has(id)} onChange={()=>toggleRow(id)} aria-label={`Selecionar ${text(p.name)}`}/></td><td><button type="button" className="studio-icon-action" onClick={()=>openEditor(p)}>✎</button></td><td><div className="studio-product-name">{p.image_url?<img src={text(p.image_url)} alt=""/>:<span className="studio-no-photo">▦</span>}<div><strong>{text(p.name)}</strong><small>{p.product_structure==='grade'?`${num(p.variant_count)} variações`:`Código ${text(p.product_code)||'—'}`}</small></div></div></td><td>{text(p.sku)||text(p.product_code)||'—'}</td><td><strong className="studio-sale-price">{p.product_structure==='grade'&&p.variant_price_min!=null?`${money(p.variant_price_min)}${num(p.variant_price_max)!==num(p.variant_price_min)?` — ${money(p.variant_price_max)}`:''}`:money(p.sale_price)}</strong></td><td><span className="studio-stock-pill">{num(p.stock).toLocaleString('pt-BR',{maximumFractionDigits:3})}</span></td><td>{text(p.unit)||'UN'}</td><td>{text(p.category_name)||'—'}</td><td>{text(p.brand_name)||'—'}</td><td>{text(p.group_name)||'—'}</td><td>{text(p.ncm)||'—'}</td><td><span className="tax-situation-cell">{taxLabel(p)}</span></td><td><span className={`studio-kind ${p.product_structure==='grade'?'grade':''}`}>{p.product_structure==='grade'?'Grade':'Simples'}</span></td><td><button type="button" className={`studio-active-toggle ${p.active===false?'off':'on'}`} onClick={()=>toggleActive(p)} disabled={pending} aria-pressed={p.active!==false}><i/>{p.active===false?'Inativo':'Ativo'}</button></td></tr>})}
+        {products.length===0?<tr><td colSpan={14} className="studio-empty">Nenhum produto encontrado.</td></tr>:products.map(p=>{const id=text(p.id);return <tr key={id} className={selected.has(id)?'selected-row':''}><td className="select-col"><input type="checkbox" checked={selected.has(id)} onChange={()=>toggleRow(id)} aria-label={`Selecionar ${text(p.name)}`}/></td><td><button type="button" className="lk-act" aria-label={`Editar ${text(p.name)}`} title="Editar" onClick={()=>openEditor(p)}><KitIcon name="pencil" size={20}/></button></td><td><div className="studio-product-name">{p.image_url?<img src={text(p.image_url)} alt=""/>:<span className="studio-no-photo">▦</span>}<div><strong>{text(p.name)}</strong><small>{p.product_structure==='grade'?`${num(p.variant_count)} variações`:`Código ${text(p.product_code)||'—'}`}</small></div></div></td><td>{text(p.sku)||text(p.product_code)||'—'}</td><td><strong className="studio-sale-price">{p.product_structure==='grade'&&p.variant_price_min!=null?`${money(p.variant_price_min)}${num(p.variant_price_max)!==num(p.variant_price_min)?` — ${money(p.variant_price_max)}`:''}`:money(p.sale_price)}</strong></td><td><span className="studio-stock-pill">{num(p.stock).toLocaleString('pt-BR',{maximumFractionDigits:3})}</span></td><td>{text(p.unit)||'UN'}</td><td>{text(p.category_name)||'—'}</td><td>{text(p.brand_name)||'—'}</td><td>{text(p.group_name)||'—'}</td><td>{text(p.ncm)||'—'}</td><td><span className="tax-situation-cell">{taxLabel(p)}</span></td><td><span className={`studio-kind ${p.product_structure==='grade'?'grade':''}`}>{p.product_structure==='grade'?'Grade':'Simples'}</span></td><td><button type="button" className={`studio-active-toggle ${p.active===false?'off':'on'}`} onClick={()=>toggleActive(p)} disabled={pending} aria-pressed={p.active!==false}><i/>{p.active===false?'Inativo':'Ativo'}</button></td></tr>})}
       </tbody></table></div>
 
-      <div className="studio-list-footer enhanced-list-footer"><span>{total} produto(s) • exibindo {from}–{to}</span><div className="product-pagination"><button type="button" disabled={offset===0||pending} onClick={()=>changePage(offset-pageSize)}>← Anterior</button><span>Página {Math.floor(offset/pageSize)+1} de {Math.max(1,Math.ceil(total/pageSize))}</span><button type="button" disabled={offset+pageSize>=total||pending} onClick={()=>changePage(offset+pageSize)}>Próxima →</button></div><span>{pending?'Atualizando...':'Filtros processados no servidor'}</span></div>
+      <TotalsBar count={total} noun="produtos" selected={pending?'Atualizando...':undefined} totals={[]}/>
     </section>
+    <Pager page={Math.floor(offset/pageSize)+1} pages={Math.max(1,Math.ceil(total/pageSize))} size={pageSize} busy={pending} onPage={page=>changePage((page-1)*pageSize)} onSize={changeSize}/>
 
     {bulkOpen&&<div className="product-bulk-backdrop" onMouseDown={()=>setBulkOpen(false)}><section className="product-bulk-modal" onMouseDown={e=>e.stopPropagation()}><header><div><small>ALTERAÇÃO EM MASSA</small><h2>{selected.size} produto(s) selecionado(s)</h2><p>Somente os campos escolhidos abaixo serão alterados. Os demais dados permanecem como estão.</p></div><button type="button" onClick={()=>setBulkOpen(false)}>×</button></header><div className="product-bulk-grid">
       <label className="bulk-ncm"><span><input type="checkbox" checked={bulk.ncmEnabled} onChange={e=>setBulk(c=>({...c,ncmEnabled:e.target.checked}))}/> Alterar NCM</span><input disabled={!bulk.ncmEnabled} inputMode="numeric" maxLength={8} value={bulk.ncm} onChange={e=>setBulk(c=>({...c,ncm:e.target.value.replace(/\D/g,'').slice(0,8)}))} placeholder="8 dígitos"/></label>
