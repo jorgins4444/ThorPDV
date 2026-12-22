@@ -381,7 +381,7 @@
 
 .page:is(#dr, .page) .templateOn {
   border-color: var(--dr-green) !important;
-  background: #f1fbf5 !important;
+  background: var(--ui-tint, #eef4ff) !important;
 }
 
 .template small {
@@ -650,4 +650,29 @@
 
 .page:is(#dr, .page) .grow b {
   font-size: 14px !important;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 0 !important;
+}
+
+.page:is(#dr, .page) .chips button {
+  min-height: 34px !important;
+  padding: 0 14px !important;
+  border: 1px solid var(--dr-line) !important;
+  border-radius: 999px !important;
+  background: #fff !important;
+  color: var(--dr-ink) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+.page:is(#dr, .page) .chips button[aria-pressed="true"] {
+  border-color: var(--dr-green) !important;
+  background: var(--dr-green) !important;
+  color: #fff !important;
 }

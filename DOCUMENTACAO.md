@@ -563,6 +563,7 @@ O licenciamento é gerido no ThorControl e fica em `tenant_licenses`, com histó
 - **Limites:** usuários do Gestão (`management_user_limit`), terminais PDV (`pdv_terminal_limit`) e unidades (`branch_limit`, contando a Matriz). Também guarda `expires_at`, `plan_name` e `monthly_amount`.
 - **15 módulos:** people, sales, products, pricing, stock, purchases, finance, fiscal, production, reports, administration, branches, integrations, support e pdv.
 - **Módulos opcionais (desligados até serem ativados):** `digital_retail` (Varejo Digital) e `self_service` (Autoatendimento). A lista fica em `src/lib/license-modules.ts`.
+- **Modelos da loja online (Varejo Digital):** 10 gerais em `src/lib/digital-retail/templates.ts` e 29 por nicho em `niche-templates.ts` (só dados: cores, fontes, textos e formato). O campo `layout` define a página: `simple`, `complete` (vitrine com faixas, categorias, carrosséis e rodapé em colunas) ou `menu` (cardápio por seção, para food). O nicho e o segmento em `src/lib/niches.ts` escolhem o modelo inicial, e o editor (Aparência) sugere os do nicho. Os textos do modelo valem até o lojista escrever os dele. Horário, endereço, Instagram e Facebook ficam em `content` e não exigem migração.
 - **Onde é aplicado:** `proxy.ts` (rotas web), menu do `AdvancedShell`, `pdvLicenseGuard` (API do PDV), `device-access-v133.js` (PDV) e triggers de limite no banco.
 - **Planos no site público:** Básico R$ 99,90, Intermediário R$ 149,90 e Avançado R$ 199,90, fixos no código de `src/app/page.tsx`.
 
