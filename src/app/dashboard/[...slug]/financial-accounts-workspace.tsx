@@ -1,6 +1,8 @@
 'use client';
 
 import { FormEvent, useMemo, useState } from 'react';
+import { DataList, Notice } from './data-list';
+import { KitIcon, KpiCards, StatePill } from './list-kit';
 import { addFinancialMovement, financialAccountsData, saveFinancialAccount, transferFinancialFunds } from './financial-accounts-actions';
 
 type Row = Record<string, unknown>;
@@ -10,7 +12,6 @@ const money = (v: unknown) => new Intl.NumberFormat('pt-BR', { style: 'currency'
 const date = (v: unknown) => v ? new Date(`${String(v).slice(0, 10)}T12:00:00`).toLocaleDateString('pt-BR') : '—';
 const today = () => new Date().toISOString().slice(0, 10);
 const text = (v: unknown) => v == null ? '' : String(v);
-const dirLabel = (v: unknown) => String(v) === 'credit' ? 'Entrada' : 'Saída';
 
 const bankNames: Record<string, string> = {
   '341': 'Itaú',
@@ -201,18 +202,19 @@ export function FinancialAccountsWorkspace({ initial }: { initial: Record<string
     }
   }
 
-  return <div className="bank-studio">
-    <section className="bank-hero">
-      <div className="bank-hero-main"><span>POSIÇÃO CONSOLIDADA</span><strong>{money(summary.total_balance)}</strong><small>Saldo disponível somando Caixa Interno e contas bancárias.</small></div>
-      <div className="bank-hero-metrics"><div><span>Caixa Interno</span><b>{money(summary.internal_cash)}</b></div><div><span>Saldo em bancos</span><b>{money(summary.bank_balance)}</b></div><div className="positive"><span>Entradas hoje</span><b>+ {money(summary.credits_today)}</b></div><div className="negative"><span>Saídas hoje</span><b>- {money(summary.debits_today)}</b></div></div>
-    </section>
+  return <div className="bank-studio lk">
+    <Notice text={message} onClose={() => setMessage('')}/>
+    <KpiCards label="Posição consolidada" items={[
+      { label: 'Saldo total', value: money(summary.total_balance), hint: `Bancos ${money(summary.bank_balance)}`, icon: 'coins', tone: 'blue' },
+      { label: 'Entradas hoje', value: money(summary.credits_today), icon: 'check', tone: 'green' },
+      { label: 'Saídas hoje', value: money(summary.debits_today), icon: 'clock', tone: 'orange' },
+      { label: 'Caixa Interno', value: money(summary.internal_cash), hint: 'dinheiro na loja', icon: 'wallet', tone: 'purple' },
+    ]}/>
 
-    <section className="bank-commandbar">
-      <div><button className={tab === 'accounts' ? 'active' : ''} onClick={() => setTab('accounts')}>Contas <small>{accounts.length}</small></button><button className={tab === 'transactions' ? 'active' : ''} onClick={() => setTab('transactions')}>Movimentações <small>{transactions.length}</small></button></div>
-      <div className="bank-actions"><a className="secondary" href="/dashboard/financeiro/remessa-retorno">⇄ Remessa / Retorno</a><button className="secondary" onClick={() => void refresh()}>↻ Atualizar</button><button className="secondary" onClick={() => openOperation('transfer')} disabled={active.length < 2}>⇄ Transferir</button><button className="secondary" onClick={() => openOperation('movement')} disabled={!active.length}>＋ Lançamento</button><button className="primary" onClick={() => openOperation('account')}>＋ Nova conta</button></div>
+    <section className="lk-bar" aria-label="Ações das contas">
+      <div className="lk-seg"><button type="button" aria-pressed={tab === 'accounts'} onClick={() => setTab('accounts')}>Contas ({accounts.length})</button><button type="button" aria-pressed={tab === 'transactions'} onClick={() => setTab('transactions')}>Movimentações ({transactions.length})</button></div>
+      <div className="lk-end"><a className="lk-plain" href="/dashboard/financeiro/remessa-retorno">Remessa / Retorno</a><button type="button" className="lk-plain" onClick={() => void refresh()}><KitIcon name="refresh"/>Atualizar</button><button type="button" className="lk-plain" onClick={() => openOperation('transfer')} disabled={active.length < 2}>Transferir</button><button type="button" className="lk-plain" onClick={() => openOperation('movement')} disabled={!active.length}>Lançamento</button><button type="button" className="lk-main" onClick={() => openOperation('account')}><KitIcon name="plus"/>Nova Conta</button></div>
     </section>
-
-    {message ? <div className="bank-message" onClick={() => setMessage('')}><span>{message}</span><b>×</b></div> : null}
 
     {tab === 'accounts' ? <section className="bank-section">
       <div className="bank-section-head"><div><span>CONTAS FINANCEIRAS</span><h2>Onde está o seu dinheiro</h2><p>Cadastre e edite contas bancárias e use Remessa / Retorno para cobrança registrada por arquivo.</p></div><div className="bank-count"><b>{active.length}</b><span>contas ativas</span></div></div>
@@ -231,11 +233,23 @@ export function FinancialAccountsWorkspace({ initial }: { initial: Record<string
       {bankAccounts.length === 0 ? <div className="bank-empty"><b>Nenhuma conta bancária cadastrada</b><span>Cadastre sua primeira conta para organizar recebimentos e conciliação.</span><button onClick={() => openOperation('account')}>＋ Cadastrar conta</button></div> : null}
     </section> : null}
 
-    {tab === 'transactions' ? <section className="bank-section">
-      <div className="bank-section-head"><div><span>LIVRO FINANCEIRO</span><h2>Movimentações das contas</h2><p>Consulte entradas, saídas, transferências e lançamentos disponíveis para conciliação.</p></div><div className="bank-count"><b>{filteredTransactions.length}</b><span>registros exibidos</span></div></div>
-      <div className="bank-filters"><label className="search">Pesquisar<input value={query} onChange={e => setQuery(e.target.value)} placeholder="Descrição, forma, origem..." /></label><label>Conta<select value={accountFilter} onChange={e => setAccountFilter(e.target.value)}><option value="">Todas</option>{active.map(a => <option key={text(a.id)} value={text(a.id)}>{text(a.name)}</option>)}</select></label><label>Tipo<select value={directionFilter} onChange={e => setDirectionFilter(e.target.value)}><option value="">Todos</option><option value="credit">Entradas</option><option value="debit">Saídas</option></select></label><label>Conciliação<select value={reconcileFilter} onChange={e => setReconcileFilter(e.target.value)}><option value="">Todas</option><option value="yes">Conciliadas</option><option value="no">Pendentes</option></select></label><button onClick={() => { setQuery(''); setAccountFilter(''); setDirectionFilter(''); setReconcileFilter(''); }}>Limpar</button></div>
-      <div className="bank-table"><table><thead><tr><th>Data</th><th>Conta</th><th>Descrição</th><th>Movimento</th><th>Forma</th><th>Valor</th><th>Origem</th><th>Status</th></tr></thead><tbody>{filteredTransactions.length === 0 ? <tr><td colSpan={8} className="erp-empty">Nenhuma movimentação encontrada.</td></tr> : filteredTransactions.map((t, i) => <tr key={text(t.id ?? i)}><td>{date(t.transaction_date)}</td><td><b>{text(t.account) || '—'}</b></td><td>{text(t.description) || '—'}</td><td><span className={`bank-direction ${text(t.direction)}`}>{dirLabel(t.direction)}</span></td><td>{friendly(t.payment_method, paymentMethodLabels)}</td><td className={text(t.direction) === 'credit' ? 'erp-credit' : 'erp-debit'}>{text(t.direction) === 'credit' ? '+ ' : '- '}{money(t.amount)}</td><td>{friendly(t.origin_type, originLabels)}</td><td><span className={`bank-reconcile ${t.reconciled ? 'done' : 'pending'}`}>{t.reconciled ? 'Conciliado' : 'Pendente'}</span></td></tr>)}</tbody></table></div>
-    </section> : null}
+    {tab === 'transactions' ? <DataList label="movimentações das contas" noun="movimentações" rows={filteredTransactions} rowKey={(t, i) => text(t.id ?? i)} empty="Nenhuma movimentação encontrada" hint="Pesquisar descrição, forma, origem..." query={query} onQuery={setQuery}
+      filters={<>
+        <label className="lk-pick"><span>Conta:</span><select value={accountFilter} onChange={e => setAccountFilter(e.target.value)}><option value="">Todas</option>{active.map(a => <option key={text(a.id)} value={text(a.id)}>{text(a.name)}</option>)}</select></label>
+        <label className="lk-pick"><span>Tipo:</span><select value={directionFilter} onChange={e => setDirectionFilter(e.target.value)}><option value="">Todos</option><option value="credit">Entradas</option><option value="debit">Saídas</option></select></label>
+        <label className="lk-pick"><span>Conciliação:</span><select value={reconcileFilter} onChange={e => setReconcileFilter(e.target.value)}><option value="">Todas</option><option value="yes">Conciliadas</option><option value="no">Pendentes</option></select></label>
+      </>}
+      buttons={<button type="button" className="lk-plain" onClick={() => { setQuery(''); setAccountFilter(''); setDirectionFilter(''); setReconcileFilter(''); }}>Limpar</button>}
+      totals={list => { const add = (d: string) => list.filter(t => text(t.direction) === d).reduce((sum, t) => sum + Number(t.amount ?? 0), 0); return [{ label: 'Entradas', value: money(add('credit')), tone: 'green' }, { label: 'Saídas', value: money(add('debit')), tone: 'purple' }]; }}
+      columns={[
+        { header: 'Situação', cell: t => <StatePill tone={t.reconciled ? 'ok' : 'warn'}>{t.reconciled ? 'Conciliado' : 'Pendente'}</StatePill> },
+        { header: 'Data', cell: t => date(t.transaction_date) },
+        { header: 'Descrição', cell: t => <><b>{text(t.description) || '—'}</b><small>{text(t.account) || '—'}</small></> },
+        { header: 'Forma', cell: t => friendly(t.payment_method, paymentMethodLabels) },
+        { header: 'Origem', cell: t => friendly(t.origin_type, originLabels) },
+        { header: 'Valor', align: 'right', cell: t => <span className={text(t.direction) === 'credit' ? undefined : 'lk-minus'}>{text(t.direction) === 'credit' ? '+ ' : '− '}{money(t.amount)}</span> },
+      ]}
+    /> : null}
 
     {operation ? <div className="bank-modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) closeOperation(); }}><section className="bank-modal">
       <header><div><span>{operation === 'account' ? (editingAccount ? 'EDIÇÃO' : 'CADASTRO') : operation === 'movement' ? 'MOVIMENTAÇÃO' : 'TRANSFERÊNCIA'}</span><h2>{operation === 'account' ? (editingAccount ? 'Editar conta bancária' : 'Nova conta bancária') : operation === 'movement' ? 'Registrar lançamento' : 'Transferir entre contas'}</h2><p>{operation === 'account' ? (editingAccount ? 'Atualize os dados bancários e o status da conta. O Caixa Interno não pode ser editado.' : 'Cadastre os dados bancários. Os campos de cobrança serão utilizados nos layouts CNAB compatíveis.') : operation === 'movement' ? 'Inclua um crédito ou débito manual para posterior conciliação.' : 'Movimente saldo entre duas contas sem gerar receita ou despesa.'}</p></div><button type="button" onClick={closeOperation}>×</button></header>

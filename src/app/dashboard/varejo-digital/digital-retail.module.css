@@ -6,8 +6,8 @@
  * antigos [class*="..."] que os capturam. */
 
 .page {
-  --dr-green: #16a34a;
-  --dr-green-dark: #0f7a37;
+  --dr-green: var(--ui-accent, #0450e0);
+  --dr-green-dark: var(--ui-accent, #0450e0);
   --dr-ink: #17152a;
   --dr-muted: #6b6880;
   --dr-line: #e7ebee;

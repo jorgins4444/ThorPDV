@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo, useState, useTransition } from 'react';
+import { DataList, Notice } from './data-list';
+import { ActButton, KitIcon, KpiCards, RowMenu, StatePill, type RowMenuItem, type StateTone } from './list-kit';
 import { fiscalPrepareV2 } from './fiscal-config-actions';
 import { erpFiscalCancel, erpFiscalDocuments, erpFiscalSend, erpFiscalXml } from './fiscal-transmit-actions';
 
@@ -10,6 +12,7 @@ const num=(v:unknown)=>Number(v||0);
 const money=(v:unknown)=>num(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const dt=(v:unknown)=>v?new Date(String(v)).toLocaleString('pt-BR'):'—';
 const statusLabel:Record<string,string>={draft:'Rascunho',processing:'Processando',authorized:'Autorizado',rejected:'Rejeitado',cancelled:'Cancelado',transmission_error:'Falha de transmissão'};
+const statusTone:Record<string,StateTone>={draft:'info',processing:'warn',authorized:'ok',rejected:'bad',cancelled:'off',transmission_error:'bad'};
 const statusClass=(status:unknown)=>`fdoc-status fdoc-${text(status)||'unknown'}`;
 
 export function FiscalDocumentsWorkspace({initialDocs,sales,settings,initialType='all'}:{initialDocs:Row[];sales:Row[];settings:Row;initialType?:'all'|'nfe'|'nfce'}){
@@ -91,17 +94,38 @@ export function FiscalDocumentsWorkspace({initialDocs,sales,settings,initialType
 
   function openDanfe(row:Row){const id=text(row.id);if(!id)return;const win=window.open(`/api/pdv/fiscal/${encodeURIComponent(id)}/danfe`,'_blank','noopener,noreferrer');if(!win)setMessage('O navegador bloqueou a abertura do DANFE.');}
 
-  return <div className="fiscal-documents-module">
-    <section className="fdoc-toolbar-card">
-      <div className="fdoc-title-row"><div><span>DOCUMENTOS FISCAIS</span><h2>NF-e e NFC-e</h2><p>Emissão, acompanhamento SEFAZ, arquivos fiscais e histórico em um único lugar.</p></div><button className="fdoc-primary" onClick={()=>setPreparing(true)}>+ Novo documento</button></div>
-      <div className="fdoc-kpis"><article><span>Total</span><strong>{counts.total}</strong></article><article><span>Autorizados</span><strong>{counts.authorized}</strong></article><article><span>Pendentes</span><strong>{counts.pending}</strong></article><article><span>Rejeitados</span><strong>{counts.rejected}</strong></article><article><span>Cancelados</span><strong>{counts.cancelled}</strong></article></div>
-      <div className="fdoc-filters"><div className="fdoc-type-tabs"><button className={typeFilter==='all'?'active':''} onClick={()=>setTypeFilter('all')}>Todos</button><button className={typeFilter==='nfce'?'active':''} onClick={()=>setTypeFilter('nfce')}>NFC-e</button><button className={typeFilter==='nfe'?'active':''} onClick={()=>setTypeFilter('nfe')}>NF-e</button></div><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar número, chave, protocolo, venda..."/><select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="all">Todos os status</option><option value="authorized">Autorizados</option><option value="draft">Rascunhos</option><option value="processing">Processando</option><option value="transmission_error">Falha de transmissão</option><option value="rejected">Rejeitados</option><option value="cancelled">Cancelados</option></select><button className="fdoc-secondary" onClick={()=>startTransition(()=>{void refresh()})}>{pending?'Atualizando...':'Atualizar'}</button></div>
-      {message&&<div className="fdoc-message">{message}</div>}
-    </section>
+  const moreFor=(d:Row):RowMenuItem[]=>{
+    const st=text(d.status);const nfce=text(d.document_type)==='nfce';const items:RowMenuItem[]=[];
+    if(busy===text(d.id))return items;
+    if(nfce&&['draft','rejected','processing','transmission_error'].includes(st))items.push({label:'Transmitir',onSelect:()=>void send(d)});
+    if(['authorized','cancelled'].includes(st))items.push({label:'Baixar XML',onSelect:()=>void downloadXml(d)});
+    if(nfce&&st==='authorized')items.push({label:'Cancelar na SEFAZ',danger:true,onSelect:()=>void cancel(d)});
+    return items;
+  };
 
-    <section className="fdoc-list-card"><div className="fdoc-list-head"><div><h3>Histórico de documentos</h3><p>{filtered.length} documento(s) no filtro atual.</p></div><a href="/dashboard/fiscal">Configurações fiscais →</a></div>
-      <div className="fdoc-table-wrap"><table><thead><tr><th>Emissão</th><th>Documento</th><th>Venda / Cliente</th><th>Ambiente</th><th>Status SEFAZ</th><th>Chave / Protocolo</th><th>Total</th><th>Ações</th></tr></thead><tbody>{filtered.length===0?<tr><td colSpan={8} className="fdoc-empty">Nenhum documento fiscal encontrado.</td></tr>:filtered.map((d,i)=><tr key={text(d.id)||String(i)} onDoubleClick={()=>setSelected(d)}><td><strong>{dt(d.created_at||d.authorization_at)}</strong><small>{text(d.authorization_at)?`Autorizado ${dt(d.authorization_at)}`:''}</small></td><td><span className="fdoc-kind">{text(d.document_type).toUpperCase()||'DOC'}</span><strong>#{text(d.number)||'—'}</strong><small>Série {text(d.series)||'—'}</small></td><td><strong>{text(d.sale_number)?`Venda #${text(d.sale_number)}`:'—'}</strong><small>{text(d.customer)||text(d.customer_name)||'Consumidor não identificado'}</small></td><td>{text(d.environment)==='production'?'Produção':text(d.environment)==='homologation'?'Homologação':text(d.environment)||'—'}</td><td><span className={statusClass(d.status)}>{statusLabel[text(d.status)]||text(d.status)||'—'}</span>{text(d.rejection_code)?<small>cStat {text(d.rejection_code)}</small>:null}</td><td><strong className="fdoc-mono">{text(d.access_key)?`${text(d.access_key).slice(0,10)}…${text(d.access_key).slice(-6)}`:'—'}</strong><small>{text(d.protocol)?`Prot. ${text(d.protocol)}`:'Sem protocolo'}</small></td><td><strong>{money(d.total||d.sale_total)}</strong></td><td><div className="fdoc-actions"><button onClick={()=>setSelected(d)}>Detalhes</button>{text(d.document_type)==='nfce'&&['draft','rejected','processing','transmission_error'].includes(text(d.status))?<button disabled={busy===text(d.id)} onClick={()=>void send(d)}>{busy===text(d.id)?'...':'Transmitir'}</button>:null}{['authorized','cancelled'].includes(text(d.status))?<button disabled={busy===text(d.id)} onClick={()=>void downloadXml(d)}>XML</button>:null}{['authorized','cancelled'].includes(text(d.status))?<button onClick={()=>openDanfe(d)}>DANFE</button>:null}{text(d.document_type)==='nfce'&&text(d.status)==='authorized'?<button className="danger" disabled={busy===text(d.id)} onClick={()=>void cancel(d)}>Cancelar</button>:null}</div></td></tr>)}</tbody></table></div>
-    </section>
+  return <div className="fiscal-documents-module lk">
+    <Notice text={message} onClose={()=>setMessage('')}/>
+    <KpiCards label="Resumo dos documentos" items={[
+      {label:'Documentos',value:counts.total,icon:'layers',tone:'blue'},{label:'Autorizados',value:counts.authorized,icon:'check',tone:'green'},
+      {label:'Pendentes',value:counts.pending,icon:'clock',tone:'orange'},{label:'Rejeitados',value:counts.rejected,hint:`${counts.cancelled} cancelado(s)`,icon:'stop',tone:'purple'},
+    ]}/>
+    <DataList label="documentos fiscais" noun="documentos" rows={filtered} busy={pending} rowKey={(d,i)=>text(d.id)||String(i)} empty="Nenhum documento fiscal encontrado" hint="Pesquisar número, chave, protocolo, venda..." query={query} onQuery={setQuery} onOpen={setSelected}
+      filters={<>
+        <label className="lk-pick"><span>Documento:</span><select value={typeFilter} onChange={e=>setTypeFilter(e.target.value as 'all'|'nfe'|'nfce')}><option value="all">Todos</option><option value="nfce">NFC-e</option><option value="nfe">NF-e</option></select></label>
+        <label className="lk-pick"><span>Situação:</span><select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="all">Todas</option><option value="authorized">Autorizados</option><option value="draft">Rascunhos</option><option value="processing">Processando</option><option value="transmission_error">Falha de transmissão</option><option value="rejected">Rejeitados</option><option value="cancelled">Cancelados</option></select></label>
+      </>}
+      buttons={<><button type="button" className="lk-plain" onClick={()=>startTransition(()=>{void refresh()})}><KitIcon name="refresh"/>{pending?'Atualizando...':'Atualizar'}</button><button type="button" className="lk-main" onClick={()=>setPreparing(true)}><KitIcon name="plus"/>Novo Documento</button></>}
+      totals={list=>[{label:'Autorizado',value:money(list.filter(d=>text(d.status)==='authorized').reduce((sum,d)=>sum+num(d.total||d.sale_total),0)),tone:'green'}]}
+      columns={[
+        {header:'Situação',cell:d=><><StatePill tone={statusTone[text(d.status)]??'info'}>{statusLabel[text(d.status)]||text(d.status)||'—'}</StatePill>{text(d.rejection_code)&&<small>cStat {text(d.rejection_code)}</small>}</>},
+        {header:'Emissão',cell:d=>dt(d.created_at||d.authorization_at)},
+        {header:'Documento',cell:d=><><b>{text(d.document_type)==='nfe'?'NF-e':text(d.document_type)==='nfce'?'NFC-e':'Documento'} {text(d.number)||'sem número'}</b><small>Série {text(d.series)||'—'} · {text(d.environment)==='production'?'Produção':'Homologação'}</small></>},
+        {header:'Venda / Cliente',cell:d=><><b>{text(d.sale_number)?`Venda #${text(d.sale_number)}`:'—'}</b><small>{text(d.customer)||text(d.customer_name)||'Consumidor não identificado'}</small></>},
+        {header:'Chave / Protocolo',cell:d=><><b>{text(d.access_key)?`${text(d.access_key).slice(0,10)}…${text(d.access_key).slice(-6)}`:'—'}</b><small>{text(d.protocol)?`Prot. ${text(d.protocol)}`:'Sem protocolo'}</small></>},
+        {header:'Total',align:'right',cell:d=>money(d.total||d.sale_total)},
+      ]}
+      acts={d=><><ActButton icon="eye" label="Ver detalhes do documento" onClick={()=>setSelected(d)}/>{['authorized','cancelled'].includes(text(d.status))&&<ActButton icon="printer" label="Abrir DANFE" onClick={()=>openDanfe(d)}/>}<RowMenu label="Mais ações do documento" items={moreFor(d)}/></>}
+    />
 
     {preparing&&<div className="fdoc-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setPreparing(false)}}><section className="fdoc-modal"><header><div><span>NOVO DOCUMENTO</span><h3>Preparar documento fiscal</h3><p>Selecione uma venda concluída e a série fiscal.</p></div><button onClick={()=>setPreparing(false)}>×</button></header><label>Venda<select value={sale} onChange={e=>setSale(e.target.value)}><option value="">Selecione uma venda...</option>{completedSales.map(s=><option key={text(s.id)} value={text(s.id)}>Venda #{text(s.number)} · {text(s.customer||'Consumidor')} · {money(s.total)}</option>)}</select></label><div className="fdoc-form-row"><label>Documento<select value={docType} onChange={e=>{setDocType(e.target.value as 'nfe'|'nfce');setSeriesId('')}}><option value="nfe">NF-e</option><option value="nfce">NFC-e</option></select></label><label>Série<select value={seriesId} onChange={e=>setSeriesId(e.target.value)}><option value="">Automática / padrão</option>{series.map(s=><option key={text(s.id)} value={text(s.id)}>Série {text(s.series).padStart(3,'0')} · próxima {text(s.next_number)}{s.is_default?' · padrão':''}</option>)}</select></label></div><footer><button className="fdoc-secondary" onClick={()=>setPreparing(false)}>Cancelar</button><button className="fdoc-primary" disabled={busy==='prepare'||!sale} onClick={()=>void prepare()}>{busy==='prepare'?'Preparando...':'Validar e criar rascunho'}</button></footer></section></div>}
 

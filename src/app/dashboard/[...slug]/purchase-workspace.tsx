@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { DataList, FormCard, Notice } from './data-list';
+import { KitIcon, KpiCards, RowMenu, StatePill, businessToday } from './list-kit';
 import { purchaseCancel, purchaseCreate, purchaseList } from './purchase-actions';
 
 type Row=Record<string,unknown>;
@@ -38,6 +40,7 @@ function buildInstallments(total:number,firstDue:string,count:number):Installmen
   }));
 }
 
+const purchaseStatus:Record<string,string>={received:'Recebida',cancelled:'Cancelada',draft:'Rascunho',open:'Aberta',pending:'Pendente'};
 const purchaseError=(value:unknown)=>{
   const error=text(value)||'erro';
   const labels:Record<string,string>={
@@ -64,6 +67,7 @@ export function PurchaseWorkspace({initial,suppliers,products,categories,costCen
   const defaultCenter=activeCenters.find(c=>c.is_default===true)??activeCenters[0];
 
   const [rows,setRows]=useState(initial);
+  const [formOpen,setFormOpen]=useState(false);
   const [supplier,setSupplier]=useState('');
   const [documentNumber,setDocumentNumber]=useState('');
   const [issueDate,setIssueDate]=useState(today());
@@ -124,6 +128,7 @@ export function PurchaseWorkspace({initial,suppliers,products,categories,costCen
 
     const generated=Number(r.installments??installments.length)||1;
     setMessage(`Compra nº ${String(r.number)} recebida por ${money(r.total)} com ${generated} parcela(s). Estoque, custo e contas a pagar foram atualizados.`);
+    setFormOpen(false);
     setItems([]);setSupplier('');setDocumentNumber('');setIssueDate(today());setDueDate('');setInstallmentCount(1);
     setCategory(text(defaultCategory?.id));setCostCenter(text(defaultCenter?.id));setFreight(0);setDocDiscount(0);setNotes('');
     await refresh();
@@ -136,10 +141,12 @@ export function PurchaseWorkspace({initial,suppliers,products,categories,costCen
     else setMessage(`Não foi possível cancelar: ${purchaseError(r.error)}`);
   }
 
-  return <div className="erp-purchase-workspace">
-    <section className="erp-module-card erp-purchase-entry">
-      <div className="erp-advanced-head"><h2>Entrada / Compra</h2><p>Fornecedor → estoque → custo → contas a pagar parceladas e classificadas, tudo em uma única operação.</p></div>
+  const valid=rows.filter(r=>r.status!=='cancelled');
+  const sumOf=(key:string)=>valid.reduce((sum,r)=>sum+num(r[key]),0);
+  const late=valid.filter(r=>num(r.open_amount)>0&&text(r.next_due_date)&&text(r.next_due_date).slice(0,10)<businessToday()).length;
 
+  if(formOpen)return <div className="lk">
+    <FormCard title="Nova entrada / compra" hint="Fornecedor, estoque, custo e contas a pagar parceladas em uma única operação." onClose={()=>{setMessage('');setFormOpen(false);}}>
       <div className="erp-purchase-header">
         <label>Fornecedor<select required value={supplier} onChange={e=>setSupplier(e.target.value)}><option value="">Selecione...</option>{suppliers.filter(s=>s.active!==false).map(s=><option key={String(s.id)} value={String(s.id)}>{String(s.name)}</option>)}</select></label>
         <label>Documento / NF fornecedor<input value={documentNumber} onChange={e=>setDocumentNumber(e.target.value)}/></label>
@@ -178,15 +185,32 @@ export function PurchaseWorkspace({initial,suppliers,products,categories,costCen
       </div>
 
       {message&&<p className="erp-message">{message}</p>}
-    </section>
+    </FormCard>
+  </div>;
 
-    <section className="erp-module-card">
-      <div className="erp-table-scroll"><table className="erp-data-table"><thead><tr><th>Nº</th><th>Emissão</th><th>Fornecedor</th><th>Documento</th><th>Categoria / Conta</th><th>Centro de custo</th><th>Total</th><th>Financeiro</th><th>Status</th><th>Ação</th></tr></thead><tbody>{rows.length===0?<tr><td colSpan={10} className="erp-empty">Nenhuma compra recebida.</td></tr>:rows.map((r,index)=>{
-        const count=Math.max(1,num(r.installment_count));
-        const open=num(r.open_amount);
-        const paid=num(r.financial_paid_amount);
-        return <tr key={String(r.id??index)}><td>#{String(r.number)}</td><td>{date(r.issue_date)}</td><td>{String(r.supplier)}</td><td>{String(r.document_number??'—')}</td><td><b>{text(r.financial_category)||'—'}</b><small>{text(r.account_code)} {text(r.chart_account)}</small></td><td>{text(r.cost_center)||'—'}</td><td>{money(r.total)}</td><td><b>{count} parcela(s)</b><small>Próx.: {date(r.next_due_date)} · aberto {money(open)}{paid>0?` · pago ${money(paid)}`:''}</small></td><td><span className={`erp-pill ${r.status==='cancelled'?'danger':''}`}>{String(r.status)}</span></td><td>{r.status==='received'?<button className="erp-row-action" onClick={()=>cancel(String(r.id))}>Cancelar</button>:'—'}</td></tr>;
-      })}</tbody></table></div>
-    </section>
+  return <div className="lk">
+    <Notice text={message} onClose={()=>setMessage('')}/>
+    <KpiCards label="Resumo das compras" items={[
+      {label:'Total comprado',value:money(sumOf('total')),hint:`${valid.length} compra(s)`,icon:'coins',tone:'blue'},
+      {label:'Pago',value:money(sumOf('financial_paid_amount')),icon:'check',tone:'green'},
+      {label:'A pagar',value:money(sumOf('open_amount')),hint:late?`${late} compra(s) com parcela vencida`:undefined,icon:'clock',tone:'orange'},
+      {label:'Canceladas',value:rows.length-valid.length,icon:'stop',tone:'purple'},
+    ]}/>
+    <DataList label="compras" noun="compras" rows={rows} rowKey={(r,i)=>text(r.id)||String(i)} empty="Nenhuma compra encontrada"
+      hint="Pesquisar por número, fornecedor ou documento..." find={r=>`${text(r.number)} ${text(r.supplier)} ${text(r.document_number)} ${text(r.financial_category)}`}
+      buttons={<><button type="button" className="lk-plain" onClick={()=>void refresh()}><KitIcon name="refresh"/>Atualizar</button><button type="button" className="lk-main" onClick={()=>{setMessage('');setFormOpen(true);}}><KitIcon name="plus"/>Nova Compra</button></>}
+      totals={list=>{const ok=list.filter(r=>r.status!=='cancelled');return [{label:'Total',value:money(ok.reduce((a,r)=>a+num(r.total),0)),tone:'blue'},{label:'Pago',value:money(ok.reduce((a,r)=>a+num(r.financial_paid_amount),0)),tone:'green'},{label:'A pagar',value:money(ok.reduce((a,r)=>a+num(r.open_amount),0)),tone:'purple'}];}}
+      columns={[
+        {header:'Situação',cell:r=><StatePill tone={r.status==='cancelled'?'off':r.status==='received'?'ok':'info'}>{purchaseStatus[text(r.status)]||text(r.status)||'—'}</StatePill>},
+        {header:'Nº',cell:r=><b>#{text(r.number)}</b>},
+        {header:'Emissão',cell:r=>date(r.issue_date)},
+        {header:'Fornecedor',cell:r=><><b>{text(r.supplier)||'—'}</b><small>{text(r.document_number)?`Doc. ${text(r.document_number)}`:'Sem documento'}</small></>},
+        {header:'Classificação',cell:r=><><b>{text(r.financial_category)||'Sem categoria'}</b><small>{text(r.account_code)} {text(r.chart_account)}</small><small>{text(r.cost_center)||'Sem centro de custo'}</small></>},
+        {header:'Parcelas',cell:r=><><b>{Math.max(1,num(r.installment_count))}x</b><small>Próxima: {date(r.next_due_date)}</small></>},
+        {header:'Total',align:'right',cell:r=>money(r.total)},
+        {header:'A pagar',align:'right',cell:r=>money(r.status==='cancelled'?0:r.open_amount)},
+      ]}
+      acts={r=><RowMenu label={`Ações da compra ${text(r.number)}`} items={r.status==='received'?[{label:'Cancelar compra',danger:true,onSelect:()=>void cancel(text(r.id))}]:[]}/>}
+    />
   </div>;
 }

@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from 'react';
 import type { FormEvent } from 'react';
 import { erpManagementAudit } from './actions';
+import { ActButton, KitIcon, KpiCards, Pager, StatePill, TotalsBar } from './list-kit';
 
 type Row=Record<string,unknown>;
 type Cursor={at:string;id:string}|null;
@@ -79,39 +80,36 @@ export function ManagementAuditWorkspace({initialEvents,initialSummary,initialPa
     if(!cursor.at||!cursor.id)return;
     setCursors(current=>[...current.slice(0,page),cursor]);load(filters,cursor,page+1);
   };
-  const previousPage=()=>{if(page<=1)return;const cursor=cursors[page-2]||null;load(filters,cursor,page-1);};
+  const goTo=(target:number)=>{if(target>page)nextPage();else if(target<page&&target>=1)load(filters,cursors[target-2]||null,target);};
 
-  return <div className="audit-workspace">
-    <section className="audit-summary">
-      <article><span>Eventos no período</span><b>{Number(summary.total_events||0)}</b><small>operações rastreadas</small></article>
-      <article className="critical"><span>Eventos críticos</span><b>{Number(summary.critical_events||0)}</b><small>cancelamentos, estornos e reaberturas</small></article>
-      <article><span>Autorizações</span><b>{Number(summary.authorizations||0)}</b><small>aprovações gerenciais</small></article>
-      <article><span>Impacto monitorado</span><b>{money(summary.financial_impact)}</b><small>valor absoluto das ocorrências</small></article>
-    </section>
+  return <div className="audit-workspace lk">
+    <KpiCards label="Resumo da auditoria" items={[
+      {label:'Eventos no período',value:Number(summary.total_events||0),hint:'operações rastreadas',icon:'layers',tone:'blue'},
+      {label:'Autorizações',value:Number(summary.authorizations||0),hint:'aprovações gerenciais',icon:'check',tone:'green'},
+      {label:'Eventos críticos',value:Number(summary.critical_events||0),hint:'cancelamentos, estornos e reaberturas',icon:'clock',tone:'orange'},
+      {label:'Impacto monitorado',value:money(summary.financial_impact),hint:'valor absoluto das ocorrências',icon:'coins',tone:'purple'},
+    ]}/>
 
-    <form className="audit-filters" onSubmit={submit}>
-      <label><span>Data inicial</span><input type="date" value={filters.start} onChange={e=>update('start',e.target.value)}/></label>
-      <label><span>Data final</span><input type="date" value={filters.end} onChange={e=>update('end',e.target.value)}/></label>
-      <label><span>Loja</span><select value={filters.branchId} onChange={e=>update('branchId',e.target.value)}><option value="">Todas as lojas</option>{branches.map(row=><option key={str(row.id)} value={str(row.id)}>{str(row.name)}</option>)}</select></label>
-      <label><span>Operador</span><select value={filters.operatorId} onChange={e=>update('operatorId',e.target.value)}><option value="">Todos os operadores</option>{operators.map(row=><option key={str(row.id)} value={str(row.id)}>{str(row.name)}</option>)}</select></label>
-      <label><span>Tipo de evento</span><select value={filters.eventType} onChange={e=>update('eventType',e.target.value)}><option value="">Todos os eventos</option>{Object.entries(labels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-      <label><span>Risco</span><select value={filters.risk} onChange={e=>update('risk',e.target.value)}><option value="">Todos os riscos</option><option value="critical">Crítico</option><option value="attention">Atenção</option><option value="info">Informativo</option></select></label>
-      <label className="audit-search"><span>Pesquisa</span><input value={filters.search} onChange={e=>update('search',e.target.value)} placeholder="Nome, venda, responsável ou motivo"/></label>
-      <button type="submit" disabled={pending}>{pending?'Consultando…':'Aplicar filtros'}</button>
-      <button type="button" className="secondary" onClick={clear} disabled={pending}>Limpar</button>
+    <form className="lk-bar" aria-label="Filtros da auditoria" onSubmit={submit}>
+      <div className="lk-period"><span>Período:</span><input type="date" aria-label="Data inicial" value={filters.start} onChange={e=>update('start',e.target.value)}/><span>até</span><input type="date" aria-label="Data final" value={filters.end} onChange={e=>update('end',e.target.value)}/></div>
+      <label className="lk-pick"><span>Loja:</span><select value={filters.branchId} onChange={e=>update('branchId',e.target.value)}><option value="">Todas</option>{branches.map(row=><option key={str(row.id)} value={str(row.id)}>{str(row.name)}</option>)}</select></label>
+      <label className="lk-pick"><span>Operador:</span><select value={filters.operatorId} onChange={e=>update('operatorId',e.target.value)}><option value="">Todos</option>{operators.map(row=><option key={str(row.id)} value={str(row.id)}>{str(row.name)}</option>)}</select></label>
+      <label className="lk-pick"><span>Evento:</span><select value={filters.eventType} onChange={e=>update('eventType',e.target.value)}><option value="">Todos</option>{Object.entries(labels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+      <label className="lk-pick"><span>Risco:</span><select value={filters.risk} onChange={e=>update('risk',e.target.value)}><option value="">Todos</option><option value="critical">Crítico</option><option value="attention">Atenção</option><option value="info">Informativo</option></select></label>
+      <label className="lk-find"><KitIcon name="loupe"/><input aria-label="Pesquisar" value={filters.search} onChange={e=>update('search',e.target.value)} placeholder="Nome, venda, responsável ou motivo"/></label>
+      <div className="lk-end"><button type="button" className="lk-plain" onClick={clear} disabled={pending}>Limpar</button><button type="submit" className="lk-main" disabled={pending}><KitIcon name="funnel"/>{pending?'Consultando…':'Aplicar filtros'}</button></div>
     </form>
 
-    {error?<div className="audit-error">{error}</div>:null}
-    <section className="audit-list">
-      <header><div><b>Linha do tempo gerencial</b><span>Quem fez, o que fez, em qual cadastro e quais dados foram modificados.</span></div><strong>Página {page} • {events.length} de {Number(summary.total_operations||summary.total_events||0)} operação(ões)</strong></header>
-      {events.length?<div className="audit-table-wrap"><table>
-        <thead><tr><th>Data e hora</th><th>Ação</th><th>Registro afetado</th><th>Responsável</th><th>Motivo e alterações</th><th className="right">Impacto</th><th>Detalhes</th></tr></thead>
-        <tbody>{events.map(row=>{
+    {error?<div className="lk-alert" role="alert">{error}</div>:null}
+    <section className="lk-box" aria-busy={pending} aria-label="Linha do tempo gerencial">
+      <div className="lk-scroll"><table className="lk-grid">
+        <thead><tr><th>Data e hora</th><th>Ação</th><th>Registro afetado</th><th>Responsável</th><th>Motivo e alterações</th><th className="lk-n">Impacto</th><th className="lk-c lk-line">Ações</th></tr></thead>
+        <tbody>{events.length===0&&<tr><td colSpan={7} className="lk-none"><b>Nenhum evento encontrado</b>Ajuste os filtros ou aguarde novas operações auditáveis.</td></tr>}{events.map(row=>{
           const fields=auditFields(row);
           const operation=str(row.event_type);
           return <tr key={str(row.id)}>
             <td><b>{dateTime(row.occurred_at)}</b><small>{str(row.branch_name)||'Sem loja informada'}{row.device_name?` • ${str(row.device_name)}`:''}</small></td>
-            <td><span className={`audit-badge ${str(row.risk_level||row.severity)}`}>{labels[operation]||str(row.title)}</span><small>{str(row.title)}{Number(row.event_count||1)>1?` • ${Number(row.event_count)} eventos relacionados`:''}</small></td>
+            <td><StatePill tone={str(row.risk_level||row.severity)==='critical'?'bad':['attention','warning'].includes(str(row.risk_level||row.severity))?'warn':'info'}>{labels[operation]||str(row.title)||'Registro'}</StatePill><small>{str(row.title)}{Number(row.event_count||1)>1?` • ${Number(row.event_count)} eventos relacionados`:''}</small></td>
             <td><b className="audit-entity-name">{str(row.entity_name)||(row.sale_number?`Venda #${str(row.sale_number)}`:'Registro sem nome')}</b><small>{str(row.entity_label)||str(row.entity_type)}{row.entity_id?` • ID ${str(row.entity_id).slice(0,8)}`:''}</small></td>
             <td><b>{str(row.responsible_name)||str(row.operator_name)||'Sistema'}</b><small>{row.responsible_email&&str(row.responsible_email)!==str(row.responsible_name)?str(row.responsible_email):row.supervisor_name?`Autorizado por ${str(row.supervisor_name)}`:'Identidade confirmada'}</small></td>
             <td className="audit-reason"><span>{friendlyReason(row)}</span>
@@ -122,17 +120,14 @@ export function ManagementAuditWorkspace({initialEvents,initialSummary,initialPa
                 </div>)}</div>
               </details>:null}
             </td>
-            <td className="right"><b className={Number(row.amount_delta||0)<0?'negative':''}>{row.amount_delta==null?'—':money(row.amount_delta)}</b><small>{row.amount_before!=null&&row.amount_after!=null?`${money(row.amount_before)} → ${money(row.amount_after)}`:''}</small></td>
-            <td>{permissions.details!==false?<button type="button" className="audit-view-button" onClick={()=>setSelected(row)}>Visualizar</button>:<small>Detalhes restritos</small>}</td>
+            <td className="lk-n"><b className={Number(row.amount_delta||0)<0?'negative':''}>{row.amount_delta==null?'—':money(row.amount_delta)}</b><small>{row.amount_before!=null&&row.amount_after!=null?`${money(row.amount_before)} → ${money(row.amount_after)}`:''}</small></td>
+            <td className="lk-c lk-line">{permissions.details!==false?<ActButton icon="eye" label="Ver detalhes do evento" onClick={()=>setSelected(row)}/>:<small>Detalhes restritos</small>}</td>
           </tr>;
         })}</tbody>
-      </table></div>:<div className="audit-empty"><b>Nenhum evento encontrado</b><span>Ajuste os filtros ou aguarde novas operações auditáveis.</span></div>}
+      </table></div>
+      <TotalsBar count={Number(summary.total_operations||summary.total_events||0)} noun="operações" totals={[]}/>
     </section>
-    <nav className="audit-pagination" aria-label="Paginação da auditoria">
-      <button type="button" onClick={previousPage} disabled={pending||page<=1}>← Anterior</button>
-      <span>Página <b>{page}</b> • 10 registros por página</span>
-      <button type="button" onClick={nextPage} disabled={pending||!Boolean(pagination.has_more)}>Próxima →</button>
-    </nav>
+    <Pager page={page} pages={pagination.has_more?page+1:page} size={10} busy={pending} onPage={goTo}/>
     {selected?<div className="audit-modal-backdrop" role="presentation" onMouseDown={()=>setSelected(null)}>
       <section className="audit-modal" role="dialog" aria-modal="true" aria-labelledby="audit-modal-title" onMouseDown={event=>event.stopPropagation()}>
         <header>

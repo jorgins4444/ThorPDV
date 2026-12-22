@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { FormEvent, useMemo, useState } from 'react';
 import { financialStructureGet, financialStructureSave } from './financial-structure-actions';
+import { DataList, Notice } from './data-list';
+import { ActButton, KitIcon, KpiCards, StatePill, type KpiItem } from './list-kit';
 
 type Row=Record<string,unknown>;
 type Tab='accounts'|'categories'|'cost_centers';
@@ -41,23 +43,44 @@ export function FinancialStructureWorkspace({activeTab,initialAccounts,initialCa
   const currentTitle=activeTab==='accounts'?'Plano de Contas':activeTab==='categories'?'Categorias Financeiras':'Centros de Custo';
   const resource=activeTab==='accounts'?'account':activeTab==='categories'?'category':'cost_center';
 
-  return <div className="financial-structure">
-    <nav className="financial-tabs">
-      <Link className={activeTab==='accounts'?'active':''} href="/dashboard/financeiro/plano-contas">Plano de Contas</Link>
-      <Link className={activeTab==='categories'?'active':''} href="/dashboard/financeiro/categorias">Categorias Financeiras</Link>
-      <Link className={activeTab==='cost_centers'?'active':''} href="/dashboard/financeiro/centros-custo">Centros de Custo</Link>
-    </nav>
-    <section className="financial-structure-card">
-      <header><div><small>ESTRUTURA GERENCIAL</small><h2>{currentTitle}</h2><p>{activeTab==='accounts'?'Organize receitas, custos e despesas em contas hierárquicas usadas pela DRE gerencial.':activeTab==='categories'?'Padronize o motivo financeiro de cada entrada ou saída e associe-o a uma conta gerencial.':'Separe resultados e despesas por filial, departamento ou unidade de responsabilidade.'}</p></div><button className="primary" onClick={()=>setModal({resource})}>＋ Novo cadastro</button></header>
-      {message&&<div className="financial-message">{message}<button onClick={()=>setMessage('')}>×</button></div>}
+  const list=activeTab==='accounts'?accounts:activeTab==='categories'?categories:costCenters;
+  const how=(test:(r:Row)=>boolean)=>list.filter(test).length;
+  const off:KpiItem={label:'Inativos',value:how(r=>!yes(r.active)),icon:'stop',tone:'purple'};
+  const cards:KpiItem[]=activeTab==='accounts'?[
+    {label:'Contas cadastradas',value:list.length,icon:'layers',tone:'blue'},{label:'Receitas',value:how(r=>text(r.account_type)==='revenue'),icon:'coins',tone:'green'},
+    {label:'Custos e despesas',value:how(r=>['cost','expense'].includes(text(r.account_type))),icon:'wallet',tone:'orange'},off,
+  ]:activeTab==='categories'?[
+    {label:'Categorias',value:list.length,icon:'tag',tone:'blue'},{label:'Entradas',value:how(r=>['receivable','both'].includes(text(r.entry_type))),hint:'usadas em Contas a Receber',icon:'coins',tone:'green'},
+    {label:'Saídas',value:how(r=>['payable','both'].includes(text(r.entry_type))),hint:'usadas em Contas a Pagar',icon:'wallet',tone:'orange'},off,
+  ]:[
+    {label:'Centros de custo',value:list.length,icon:'layers',tone:'blue'},{label:'Ativos',value:how(r=>yes(r.active)),icon:'check',tone:'green'},
+    {label:'Ligados a filiais',value:how(r=>Boolean(text(r.branch))),icon:'people',tone:'orange'},off,
+  ];
+  const state={header:'Situação',cell:(r:Row)=><StatePill tone={yes(r.active)?'ok':'off'}>{yes(r.active)?'Ativo':'Inativo'}</StatePill>};
+  const code={header:'Código',cell:(r:Row)=><b>{text(r.code)}</b>};
+  const columns=activeTab==='accounts'?[state,code,
+    {header:'Conta',cell:(r:Row)=><><b>{text(r.name)}</b>{text(r.parent_name)&&<small>Grupo: {text(r.parent_code)} · {text(r.parent_name)}</small>}</>},
+    {header:'Tipo',cell:(r:Row)=>typeLabel[text(r.account_type)]||text(r.account_type)||'—'},
+    {header:'Natureza',cell:(r:Row)=>text(r.nature)==='credit'?'Credora':'Devedora'},
+    {header:'Recebe lançamento',cell:(r:Row)=>yes(r.posting)?'Sim':'Não, é grupo'},
+  ]:activeTab==='categories'?[state,code,
+    {header:'Categoria',cell:(r:Row)=><b>{text(r.name)}</b>},
+    {header:'Aplicação',cell:(r:Row)=>text(r.entry_type)==='payable'?'Saídas / Pagar':text(r.entry_type)==='receivable'?'Entradas / Receber':'Entradas e saídas'},
+    {header:'Conta padrão',cell:(r:Row)=>text(r.account_name)?`${text(r.account_code)} · ${text(r.account_name)}`:'Sem conta'},
+  ]:[state,code,
+    {header:'Centro de custo',cell:(r:Row)=><><b>{text(r.name)}</b>{text(r.description)&&<small>{text(r.description)}</small>}</>},
+    {header:'Filial',cell:(r:Row)=>text(r.branch)||'Corporativo'},
+    {header:'Padrão',cell:(r:Row)=>yes(r.is_default)?'Sim':'Não'},
+  ];
 
-      {activeTab==='accounts'&&<div className="financial-table"><table><thead><tr><th>Código</th><th>Conta</th><th>Tipo</th><th>Natureza</th><th>Movimenta</th><th>Status</th><th></th></tr></thead><tbody>{accounts.map((r,i)=><tr key={text(r.id)||String(i)}><td><strong>{text(r.code)}</strong></td><td><span className={yes(r.posting)?'posting':'group'}>{text(r.name)}</span>{text(r.parent_name)&&<small>Grupo: {text(r.parent_code)} · {text(r.parent_name)}</small>}</td><td>{typeLabel[text(r.account_type)]||text(r.account_type)}</td><td>{text(r.nature)==='credit'?'Credora':'Devedora'}</td><td>{yes(r.posting)?'Sim':'Grupo'}</td><td><span className={`financial-pill ${yes(r.active)?'ok':'off'}`}>{yes(r.active)?'Ativa':'Inativa'}</span></td><td><button onClick={()=>setModal({resource:'account',row:r})}>Editar</button></td></tr>)}</tbody></table></div>}
-
-      {activeTab==='categories'&&<div className="financial-table"><table><thead><tr><th>Código</th><th>Categoria</th><th>Aplicação</th><th>Conta padrão</th><th>Status</th><th></th></tr></thead><tbody>{categories.map((r,i)=><tr key={text(r.id)||String(i)}><td><strong>{text(r.code)}</strong></td><td>{text(r.name)}</td><td>{text(r.entry_type)==='payable'?'Saídas / Pagar':text(r.entry_type)==='receivable'?'Entradas / Receber':'Entradas e saídas'}</td><td>{text(r.account_code)} · {text(r.account_name)||'Sem conta'}</td><td><span className={`financial-pill ${yes(r.active)?'ok':'off'}`}>{yes(r.active)?'Ativa':'Inativa'}</span></td><td><button onClick={()=>setModal({resource:'category',row:r})}>Editar</button></td></tr>)}</tbody></table></div>}
-
-      {activeTab==='cost_centers'&&<div className="financial-table"><table><thead><tr><th>Código</th><th>Centro de custo</th><th>Filial</th><th>Padrão</th><th>Status</th><th></th></tr></thead><tbody>{costCenters.map((r,i)=><tr key={text(r.id)||String(i)}><td><strong>{text(r.code)}</strong></td><td>{text(r.name)}{text(r.description)&&<small>{text(r.description)}</small>}</td><td>{text(r.branch)||'Corporativo'}</td><td>{yes(r.is_default)?'Sim':'Não'}</td><td><span className={`financial-pill ${yes(r.active)?'ok':'off'}`}>{yes(r.active)?'Ativo':'Inativo'}</span></td><td><button onClick={()=>setModal({resource:'cost_center',row:r})}>Editar</button></td></tr>)}</tbody></table></div>}
-      <footer><span>{activeTab==='accounts'?accounts.length:activeTab==='categories'?categories.length:costCenters.length} cadastro(s)</span><span>A classificação alimenta Contas a Pagar, Compras e relatórios gerenciais.</span></footer>
-    </section>
+  return <div className="financial-structure lk">
+    <Notice text={message} onClose={()=>setMessage('')}/>
+    <KpiCards label={`Resumo de ${currentTitle}`} items={cards}/>
+    <DataList key={activeTab} label={currentTitle} noun="cadastros" rows={list} columns={columns} rowKey={(r,i)=>text(r.id)||String(i)} empty="Nenhum cadastro encontrado" hint="Pesquisar por código ou nome..." find={r=>`${text(r.code)} ${text(r.name)} ${text(r.parent_name)} ${text(r.branch)}`}
+      filters={<nav className="lk-seg" aria-label="Estrutura financeira"><Link aria-current={activeTab==='accounts'?'page':undefined} href="/dashboard/financeiro/plano-contas">Plano de Contas</Link><Link aria-current={activeTab==='categories'?'page':undefined} href="/dashboard/financeiro/categorias">Categorias</Link><Link aria-current={activeTab==='cost_centers'?'page':undefined} href="/dashboard/financeiro/centros-custo">Centros de Custo</Link></nav>}
+      buttons={<button type="button" className="lk-main" onClick={()=>setModal({resource})}><KitIcon name="plus"/>Novo Cadastro</button>}
+      acts={r=><ActButton icon="pencil" label={`Editar ${text(r.name)}`} onClick={()=>setModal({resource,row:r})}/>}
+    />
 
     {modal&&<div className="financial-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><section className="financial-modal"><header><div><small>{modal.row?'EDIÇÃO':'NOVO CADASTRO'}</small><h2>{modal.resource==='account'?'Conta gerencial':modal.resource==='category'?'Categoria financeira':'Centro de custo'}</h2></div><button onClick={()=>setModal(null)}>×</button></header><form onSubmit={submit}>
       <label>Código<input required name="code" defaultValue={text(modal.row?.code)} placeholder={modal.resource==='account'?'5.1.06':'EXEMPLO'}/></label>

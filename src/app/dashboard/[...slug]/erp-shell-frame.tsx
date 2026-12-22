@@ -243,6 +243,10 @@ export function ErpShellFrame({ identity, children }: { identity: ErpIdentity | 
     });
   }, [focusRoute, pathname]);
 
+  // No celular o menu fica fechado e abre pelo botão; trocar de tela fecha de novo.
+  const [phoneMenu, setPhoneMenu] = useState<string | null>(null);
+  const phoneOpen = phoneMenu === pathname;
+
   const [openGroup, setOpenGroup] = useState<string | null>(activeGroup);
   useEffect(() => { if (activeGroup) setOpenGroup(activeGroup); }, [activeGroup]);
 
@@ -272,7 +276,8 @@ export function ErpShellFrame({ identity, children }: { identity: ErpIdentity | 
 
   return <ShellContext.Provider value={contextValue}>
     <main className={`erp-module-shell ${collapsed ? styles.collapsed : ''}`}>
-      <aside className="erp-module-sidebar">
+      <aside className={`erp-module-sidebar ${phoneOpen ? '' : styles.phoneClosed}`}>
+        <button type="button" className={styles.phoneButton} onClick={() => setPhoneMenu(phoneOpen ? null : pathname)} aria-expanded={phoneOpen}>{phoneOpen ? 'Fechar menu' : 'Menu'}</button>
         <button type="button" className={styles.collapseButton} onClick={toggleCollapsed} aria-pressed={collapsed} aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'} title={collapsed ? 'Expandir menu' : 'Recolher menu'}>
           <ErpIcon name={collapsed ? 'chevronRight' : 'chevronLeft'} size={16}/>
         </button>

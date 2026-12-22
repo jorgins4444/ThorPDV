@@ -3,6 +3,9 @@
 import { useState,useTransition } from 'react';
 import { cashClosureCorrect,cashClosureDetail,cashClosureReopen } from './cash-closure-actions';
 
+import { DataList } from './data-list';
+import { ActButton, StatePill } from './list-kit';
+
 type Row=Record<string,unknown>;
 type Detail={session:Row;payments:Row[];movements:Row[];sales:Row[];returns:Row[];audit:Row[];fiscal:Row;snapshot:Row;canCorrect:boolean;canReopen:boolean;permission:string};
 const text=(v:unknown)=>v==null?'':String(v);
@@ -87,21 +90,24 @@ export function CashClosureHistoryPanel({rows,onReload,onMessage}:{rows:Row[];on
   const currentClosed=Boolean(detail&&text(detail.session.record_state)!=='reopened'&&text(detail.session.status)==='closed');
   const notes=text(detail?.session.notes).trim();
 
-  return <section className="sales-cash-card closure-history-card">
-    <div className="sales-cash-section-head"><div><h2>Histórico de fechamentos de caixa</h2><p>Consulte os valores principais de cada fechamento e reabra somente quando precisar corrigir a operação.</p></div><span>{rows.length} fechamento(s)</span></div>
-    <div className="closure-history-table"><table><thead><tr><th>Fechamento</th><th>Caixa</th><th>Operador</th><th>Período</th><th>Vendas</th><th>Recebido</th><th>Esperado</th><th>Contado</th><th>Diferença</th><th>Status</th><th>Ações</th></tr></thead><tbody>
-      {rows.length===0?<tr><td colSpan={11} className="sales-cash-empty">Nenhum fechamento encontrado no período.</td></tr>:rows.map((c,i)=>{const loadingKey=`${text(c.cash_session_id)}:${text(c.closure_audit_id)}`;return <tr key={`${text(c.cash_session_id)}-${text(c.closed_at)}-${text(c.closure_audit_id)}-${i}`}>
-        <td><strong>{dt(c.closed_at)}</strong><small>{text(c.business_date)?`Competência ${new Date(`${text(c.business_date)}T12:00:00`).toLocaleDateString('pt-BR')}`:''}</small></td>
-        <td><strong>{text(c.pos)||'PDV'}</strong><small>{text(c.branch)}</small></td>
-        <td>{text(c.operator)||'Não identificado'}</td>
-        <td><span>{dt(c.opened_at)}</span><small>{duration(c.duration_minutes)}</small></td>
-        <td><strong>{num(c.sales_count)}</strong><small>{money(c.sales_total)}</small></td>
-        <td><strong>{money(c.received_total)}</strong><small>Dinheiro {money(c.cash_received)}</small></td>
-        <td>{money(c.expected_cash)}</td><td>{money(c.closing_amount)}</td>
-        <td className={Math.abs(num(c.difference))>.009?'difference-bad':'difference-ok'}><strong>{money(c.difference)}</strong></td>
-        <td>{text(c.record_state)==='reopened'?<span className="cash-state reopened">REABERTO</span>:<span className="cash-state closed">FECHADO</span>}{num(c.correction_count)>0?<small className="closure-corrected-tag">{num(c.correction_count)} correção(ões)</small>:null}</td>
-        <td><button className="sale-detail-button" disabled={detailLoading===loadingKey} onClick={()=>startTransition(()=>{void openDetail(c)})}>{detailLoading===loadingKey?'Carregando...':'Ver detalhes'}</button></td>
-      </tr>})}</tbody></table></div>
+  return <>
+    <DataList label="fechamentos de caixa" noun="fechamentos" rows={rows} rowKey={(c,i)=>`${text(c.cash_session_id)}-${text(c.closed_at)}-${text(c.closure_audit_id)}-${i}`} empty="Nenhum fechamento encontrado no período"
+      hint="Pesquisar por caixa, filial ou operador..." find={c=>`${text(c.pos)} ${text(c.branch)} ${text(c.operator)}`}
+      onOpen={c=>startTransition(()=>{void openDetail(c)})}
+      totals={list=>[{label:'Vendas',value:money(list.reduce((sum,c)=>sum+num(c.sales_total),0)),tone:'blue'},{label:'Recebido',value:money(list.reduce((sum,c)=>sum+num(c.received_total),0)),tone:'green'},{label:'Diferença',value:money(list.reduce((sum,c)=>sum+num(c.difference),0)),tone:'purple'}]}
+      columns={[
+        {header:'Situação',cell:c=><><StatePill tone={text(c.record_state)==='reopened'?'warn':'ok'}>{text(c.record_state)==='reopened'?'Reaberto':'Fechado'}</StatePill>{num(c.correction_count)>0&&<small>{num(c.correction_count)} correção(ões)</small>}</>},
+        {header:'Período',cell:c=><><b>{dt(c.closed_at)}</b><small>Aberto {dt(c.opened_at)} · {duration(c.duration_minutes)}</small></>},
+        {header:'Caixa',cell:c=><><b>{text(c.pos)||'PDV'}</b><small>{text(c.branch)}</small></>},
+        {header:'Operador',cell:c=>text(c.operator)||'Não identificado'},
+        {header:'Vendas',align:'right',cell:c=><><b>{money(c.sales_total)}</b><small>{num(c.sales_count)} venda(s)</small></>},
+        {header:'Recebido',align:'right',cell:c=><><b>{money(c.received_total)}</b><small>Dinheiro {money(c.cash_received)}</small></>},
+        {header:'Esperado',align:'right',cell:c=>money(c.expected_cash)},
+        {header:'Contado',align:'right',cell:c=>money(c.closing_amount)},
+        {header:'Diferença',align:'right',cell:c=><span className={hasValue(c.difference)?'lk-minus':undefined}>{money(c.difference)}</span>},
+      ]}
+      acts={c=><ActButton icon="eye" label="Ver detalhes do fechamento" disabled={detailLoading===`${text(c.cash_session_id)}:${text(c.closure_audit_id)}`} onClick={()=>startTransition(()=>{void openDetail(c)})}/>}
+    />
 
     {detail&&<div className="closure-detail-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setDetail(null)}}><aside className="closure-detail-panel closure-practical-panel">
       <header><div><small>FECHAMENTO DE CAIXA</small><h2>{text(detail.session.pos)||'Caixa'} · {text(detail.session.branch)}</h2><p>{dt(detail.session.opened_at)} → {dt(detail.session.closed_at)} · {text(detail.session.operator)||'Operador não identificado'}</p></div><button type="button" aria-label="Fechar" onClick={()=>setDetail(null)}>×</button></header>
@@ -209,5 +215,5 @@ export function CashClosureHistoryPanel({rows,onReload,onMessage}:{rows:Row[];on
     {correcting&&detail&&<div className="sales-cash-modal-backdrop"><section className="sales-cash-modal closure-correction-modal"><small>CORREÇÃO AUDITADA</small><h3>Corrigir valor contado</h3><p>Altere apenas o valor contado. As vendas e movimentações permanecem intactas.</p><div className="closure-correction-compare"><div><span>Esperado</span><strong>{money(detail.session.expected_cash)}</strong></div><div><span>Contado atual</span><strong>{money(detail.session.closing_amount)}</strong></div></div><label><span>Novo valor contado *</span><input autoFocus type="number" min="0" step="0.01" value={closing} onChange={e=>setClosing(e.target.value)}/></label><label><span>Motivo da correção *</span><textarea rows={4} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Explique por que o valor precisa ser corrigido..."/></label><div className="closure-audit-warning">Usuário, data/hora, valor anterior, novo valor e justificativa ficarão registrados.</div><div className="sales-cash-modal-actions"><button type="button" onClick={()=>setCorrecting(false)}>Cancelar</button><button type="button" className="primary" disabled={pending} onClick={()=>startTransition(()=>{void saveCorrection()})}>{pending?'Corrigindo...':'Confirmar correção'}</button></div></section></div>}
 
     {reopening&&detail&&<div className="sales-cash-modal-backdrop"><section className="sales-cash-modal closure-reopen-modal"><small>REABERTURA AUDITADA</small><h3>Reabrir este caixa?</h3><p>Use esta opção somente quando precisar lançar ou corrigir algo depois do fechamento.</p><div className="closure-correction-compare"><div><span>Fechado em</span><strong className="date-value">{dt(detail.session.closed_at)}</strong></div><div><span>Valor contado</span><strong>{money(detail.session.closing_amount)}</strong></div></div><label><span>Motivo da reabertura *</span><textarea autoFocus rows={4} value={reopenReason} onChange={e=>setReopenReason(e.target.value)} placeholder="Ex.: lançamento faltante, valor informado incorretamente..."/></label><div className="closure-reopen-warning"><strong>Importante</strong><span>O fechamento continuará no histórico como REABERTO. Usuário, horário e motivo ficarão registrados.</span></div><div className="sales-cash-modal-actions"><button type="button" onClick={()=>setReopening(false)}>Cancelar</button><button type="button" className="primary closure-reopen-confirm" disabled={pending||reopenReason.trim().length<5} onClick={()=>startTransition(()=>{void saveReopen()})}>{pending?'Reabrindo...':'Confirmar reabertura'}</button></div></section></div>}
-  </section>;
+  </>;
 }

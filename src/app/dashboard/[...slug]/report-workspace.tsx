@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { DataList, Notice } from './data-list';
+import { KitIcon, KpiCards, type KitIconName, type KpiTone } from './list-kit';
 import { erpReportV2 } from './report-actions';
 
 type Row = Record<string, unknown>;
@@ -90,24 +92,21 @@ export function ReportWorkspace({ report, branches, initial }: { report:string; 
     const blob=new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`thor-${report}-${end||'relatorio'}${suffix}.csv`;a.click();URL.revokeObjectURL(url);
   }
 
-  return <div className="report-v2">
-    <section className="erp-module-card report-v2-toolbar">
-      <div className="report-v2-filters">
-        {def.period!==false&&<><label>Início<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>Fim<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label></>}
-        {def.branch!==false&&<label>Filial<select value={branch} onChange={e=>setBranch(e.target.value)}><option value="">Todas as filiais</option>{branches.map(b=><option key={String(b.id)} value={String(b.id)}>{String(b.name)}</option>)}</select></label>}
-        <button className="erp-primary" onClick={generate} disabled={loading}>{loading?'Gerando...':'Gerar relatório'}</button>
-      </div>
-      <div className="report-v2-actions"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar no resultado..."/>{search&&<button className="erp-ghost" onClick={()=>csv(visible,'-filtrado')}>Exportar filtrado</button>}<button className="erp-ghost" onClick={()=>csv(rows)}>Exportar CSV</button><button className="erp-ghost" onClick={()=>window.print()}>Imprimir / PDF</button></div>
-      {search&&<p className="report-v2-search-note">Busca local: mostrando {visible.length} de {rows.length} linha(s). Os KPIs permanecem calculados sobre o relatório completo.</p>}
-      {def.note&&<p className="report-v2-note">{def.note}</p>}
-      {message&&<p className="report-v2-note">{message}</p>}
-    </section>
-
-    {def.metrics.length>0&&<section className="report-v2-metrics">{def.metrics.map(m=>{const value=m.count?rows.length:sum(rows,m.key);return <article key={m.label}><span>{m.label}</span><strong className={Number(value)<0?'report-negative':''}>{formatValue(value,m.count?'number':m.format)}</strong><small>{search?`${visible.length} de ${rows.length} linhas exibidas`:`${rows.length} linha(s) no relatório`}</small></article>;})}</section>}
-
-    <section className="erp-module-card report-v2-table-card">
-      <div className="report-v2-title"><div><h2>{def.title}</h2><p>{start&&end&&def.period!==false?`${start} até ${end}`:'Posição atual'} · {search?`${visible.length} de ${rows.length}`:`${rows.length}`} registro(s) · America/Fortaleza</p></div></div>
-      <div className="erp-table-scroll"><table className="erp-data-table"><thead><tr>{def.columns.map(c=><th key={c.key}>{c.label}</th>)}</tr></thead><tbody>{visible.length===0?<tr><td className="erp-empty" colSpan={def.columns.length}>Sem dados para os filtros selecionados.</td></tr>:visible.map((row,index)=><tr key={String(row.id??`${report}-${index}`)}>{def.columns.map(c=>{const numeric=Number(row[c.key]??0);return <td className={(c.format==='money'||c.format==='number'||c.format==='percent')&&numeric<0?'report-negative':''} key={c.key}>{formatValue(row[c.key],c.format)}</td>;})}</tr>)}</tbody></table></div>
-    </section>
+  const tones:KpiTone[]=['blue','green','orange','purple'];
+  const iconOf=(format?:Format,count?:boolean):KitIconName=>count?'layers':format==='money'?'coins':format==='percent'?'bars':'box';
+  const right=(format?:Format)=>format==='money'||format==='number'||format==='percent'?'right' as const:undefined;
+  return <div className="report-v2 lk">
+    <Notice text={message} onClose={()=>setMessage('')}/>
+    {def.metrics.length>0&&<KpiCards label="Totais do relatório" items={def.metrics.map((m,i)=>({label:m.label,value:formatValue(m.count?rows.length:sum(rows,m.key),m.count?'number':m.format),hint:search?`${visible.length} de ${rows.length} linhas exibidas`:`${rows.length} linha(s) no relatório`,icon:iconOf(m.format,m.count),tone:tones[i%4]}))}/>}
+    <DataList printAll label={def.title} noun="linhas" rows={visible} busy={loading} rowKey={(row,index)=>String(row.id??`${report}-${index}`)} empty="Sem dados para os filtros selecionados" hint="Buscar no resultado..." query={search} onQuery={setSearch}
+      filters={<>
+        {def.period!==false&&<div className="lk-period"><span>Período:</span><input type="date" aria-label="Início" value={start} onChange={e=>setStart(e.target.value)}/><span>até</span><input type="date" aria-label="Fim" value={end} onChange={e=>setEnd(e.target.value)}/></div>}
+        {def.branch!==false&&<label className="lk-pick"><span>Filial:</span><select value={branch} onChange={e=>setBranch(e.target.value)}><option value="">Todas</option>{branches.map(b=><option key={String(b.id)} value={String(b.id)}>{String(b.name)}</option>)}</select></label>}
+        <button type="button" className="lk-main" onClick={()=>void generate()} disabled={loading}><KitIcon name="bars"/>{loading?'Gerando...':'Gerar relatório'}</button>
+      </>}
+      buttons={<>{search&&<button type="button" className="lk-plain" onClick={()=>csv(visible,'-filtrado')}>Exportar filtrado</button>}<button type="button" className="lk-plain" onClick={()=>csv(rows)}><KitIcon name="download"/>Exportar CSV</button><button type="button" className="lk-plain" onClick={()=>window.print()}><KitIcon name="printer"/>Imprimir / PDF</button></>}
+      columns={def.columns.map(c=>({header:c.label,align:right(c.format),cell:(row:Row)=><span className={right(c.format)&&Number(row[c.key]??0)<0?'lk-minus':undefined}>{formatValue(row[c.key],c.format)}</span>}))}
+    />
+    <p className="report-v2-note">{def.note?`${def.note} `:''}Horários no fuso America/Fortaleza. Os indicadores somam o relatório completo.</p>
   </div>;
 }
