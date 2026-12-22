@@ -19,8 +19,12 @@ export async function login(formData: FormData) {
   const email = String(formData.get('email') ?? '').trim();
   const password = String(formData.get('password') ?? '');
 
+  // Só o totem pede para voltar a ele depois do login; qualquer outro valor é ignorado.
+  const toTotem = formData.get('next') === '/totem';
+  const back = toTotem ? '&next=/totem' : '';
+
   if (!email || !password) {
-    redirect('/login?error=Informe%20email%20e%20senha');
+    redirect(`/login?error=Informe%20email%20e%20senha${back}`);
   }
 
   const supabase = await createClient();
@@ -40,7 +44,7 @@ export async function login(formData: FormData) {
     const message = result?.error && loginErrors[result.error]
       ? loginErrors[result.error]
       : 'Email ou senha inválidos.';
-    redirect(`/login?error=${encodeURIComponent(message)}`);
+    redirect(`/login?error=${encodeURIComponent(message)}${back}`);
   }
 
   // No subdomínio de uma base, só entram usuários dessa base.
@@ -65,5 +69,5 @@ export async function login(formData: FormData) {
     redirect('/change-password');
   }
 
-  redirect('/dashboard');
+  redirect(toTotem ? '/totem' : '/dashboard');
 }

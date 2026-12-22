@@ -11,7 +11,7 @@
 
 export type ModuleKey =
   | 'people' | 'sales' | 'products' | 'pricing' | 'stock' | 'purchases' | 'finance' | 'fiscal' | 'production'
-  | 'reports' | 'administration' | 'branches' | 'integrations' | 'support' | 'pdv' | 'digital_retail';
+  | 'reports' | 'administration' | 'branches' | 'integrations' | 'support' | 'pdv' | 'digital_retail' | 'self_service';
 
 /** Telas que um nicho pode esconder do menu (endereços do menu lateral). */
 export const NICHE_SCREENS = {
@@ -34,7 +34,7 @@ export type Niche = { id: string; name: string; group: 'principal' | 'outros'; d
 const BASE_MODULES: Record<ModuleKey, boolean> = {
   people: true, sales: true, products: true, pricing: true, stock: true, purchases: true, finance: true, fiscal: true,
   production: false, reports: true, administration: true, branches: false, integrations: false, support: true, pdv: true,
-  digital_retail: false,
+  digital_retail: false, self_service: false,
 };
 
 /** Negócio de serviço puro: sem estoque nem frente de caixa. */

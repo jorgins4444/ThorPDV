@@ -13,14 +13,14 @@ const digits = (v: string) => v.replace(/\D/g, '');
 const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /** Módulos que nascem desligados: só valem quando o ThorControl liga. */
-const OPT_IN_MODULES = new Set(['branches', 'digital_retail']);
+const OPT_IN_MODULES = new Set(['branches', 'digital_retail', 'self_service']);
 export const MODULES = [
   ['people', 'Pessoas', 'Clientes, fornecedores e usuários'], ['sales', 'Vendas', 'Operações, vendas e caixas'], ['products', 'Produtos', 'Cadastro e ficha técnica'],
   ['pricing', 'Tabela de Preços', 'Tabelas, promoções e ajustes'], ['stock', 'Estoque', 'Movimentações, inventário e transferências'], ['purchases', 'Compras', 'Entradas e compras'],
   ['finance', 'Financeiro', 'Receber, pagar e conciliação'], ['fiscal', 'Fiscal', 'NF-e e NFC-e'], ['production', 'Produção', 'Cozinha e produção sob demanda'],
   ['reports', 'Relatórios', 'Relatórios gerenciais'], ['administration', 'Administrativo', 'Empresa, Matriz e configurações'], ['branches', 'Lojas / Filiais', 'Unidades além da Matriz'],
   ['integrations', 'Integrações', 'Integrações externas'], ['support', 'Atendimento', 'Chamados e mensagens'], ['pdv', 'ThorPDV', 'Frente de caixa Desktop'],
-  ['digital_retail', 'Varejo Digital', 'Loja online com pedido no WhatsApp'],
+  ['digital_retail', 'Varejo Digital', 'Loja online com pedido no WhatsApp'], ['self_service', 'Autoatendimento', 'Totem em que o cliente faz o pedido'],
 ] as const;
 const defaultModules = () => Object.fromEntries(MODULES.map(([k]) => [k, !OPT_IN_MODULES.has(k)])) as Record<string, boolean>;
 
