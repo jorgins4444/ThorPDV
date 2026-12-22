@@ -18,6 +18,7 @@ const ERRORS: Record<string, string> = {
   method_required: 'Deixe pelo menos uma forma de pagamento.',
   invalid_idle_seconds: 'O tempo sem uso deve ficar entre 30 e 600 segundos.',
   invalid_name: 'Dê um nome ao totem, com até 60 letras.',
+  invalid_code: 'O código venceu ou já foi usado. Gere outro.',
   invalid_pin: 'A senha deve ter de 4 a 8 números.',
   invalid_image: 'Não foi possível usar esta imagem. Escolha uma foto JPG, PNG ou WebP.',
   invalid_category_name: 'Dê um nome à categoria, com até 40 letras.',

@@ -43,6 +43,11 @@ export function Manager() {
   const [live, setLive] = useState(true);
   const [now, setNow] = useState<Date | null>(null);
   const [code, setCode] = useState<{ name: string; code: string } | null>(null);
+  const [device, setDevice] = useState<Device>(null);
+  const checkDevice = useCallback(async () => {
+    const r = await fetch('/api/autoatendimento/ativar', { cache: 'no-store' }).then(x => x.json()).catch(() => null);
+    setDevice(r?.ok ? { saved: r.gravado === true, name: String(r.nome ?? '') } : null);
+  }, []);
 
   const load = useCallback(async (fresh = false) => {
     const r = await selfServiceGet().catch(() => null);
@@ -54,11 +59,11 @@ export function Manager() {
     if (fresh) setForm({ ...LATEST, ...next.settings });
   }, []);
   useEffect(() => {
-    const start = window.setTimeout(() => { setNow(new Date()); void load(true); }, 0);
+    const start = window.setTimeout(() => { setNow(new Date()); void load(true); void checkDevice(); }, 0);
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 15_000);
     const clock = window.setInterval(() => setNow(new Date()), 1000);
     return () => { window.clearTimeout(start); window.clearInterval(timer); window.clearInterval(clock); };
-  }, [load]);
+  }, [load, checkDevice]);
 
   const reload = useCallback(() => void load(), [load]);
   const run: Run = useCallback(async (work, done) => {
@@ -71,11 +76,24 @@ export function Manager() {
   }, [load]);
 
   const go = (next: PageCode, id = '') => { setPage(next); setCategory(id); setNote(''); setError(''); window.scrollTo(0, 0); };
-  const copy = (text: string) => { void navigator.clipboard.writeText(text).then(() => setNote(`${text} copiado.`), () => setError('O navegador não deixou copiar.')); };
+  const copy = (text: string, done = `${text} copiado.`) => { void navigator.clipboard.writeText(text).then(() => { setError(''); setNote(done); }, () => setError('O navegador não deixou copiar.')); };
   async function kioskCode(payload: Record<string, unknown>, name: string) {
     const r = await run(() => selfServiceKioskSave(payload), '');
     if (r?.code) { setCode({ name, code: String(r.code) }); setPicked(String(r.id ?? '')); }
     return Boolean(r);
+  }
+
+  /** Ativa o totem neste mesmo aparelho, sem digitar código. */
+  async function saveHere(target: { id?: string; name: string; activationCode?: string; activated?: boolean }) {
+    if (device?.saved && device.name !== target.name && !window.confirm(`Este aparelho já está gravado como ${device.name || 'outro totem'}. Trocar para ${target.name}?`)) return;
+    if (target.activated && !window.confirm(`${target.name} já está ativo em um aparelho, que vai parar de funcionar. Passar para este?`)) return;
+    const r = await run(async () => {
+      const made = target.activationCode ? { ok: true, code: target.activationCode } : await selfServiceKioskSave({ action: 'code', id: target.id });
+      if (!made.ok) return made;
+      return fetch('/api/autoatendimento/ativar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ codigo: made.code }) }).then(x => x.json());
+    }, `Pronto: este aparelho ficou gravado como ${target.name}. É só abrir o totem.`);
+    if (r) setCode(null);
+    await checkDevice();
   }
 
   const kiosk = data?.kiosks.find(k => k.id === picked) ?? data?.kiosks.find(k => k.online) ?? data?.kiosks.find(k => k.active) ?? data?.kiosks[0];
@@ -84,6 +102,7 @@ export function Manager() {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => setForm(f => f && ({ ...f, [key]: value }));
   const parts = ready ? { data, form, set, save, run, busy, now } : null;
   const kioskPanel = ready && <KioskPanel kiosk={kiosk} kiosks={data.kiosks} busy={busy} run={run} now={now} onPick={setPicked} onCopy={copy} onCode={kioskCode} />;
+  const access = <AccessPanel kiosk={kiosk} device={device} busy={busy} onCopy={copy} onSave={saveHere} />;
   const old_ = Boolean(data && !data.manager);
 
   return <div className={css.shell} data-own-style="content" data-thor-feedback-ui="true">
@@ -97,7 +116,7 @@ export function Manager() {
       {old_ && <p className={css.warn} role="alert">Para usar as categorias, os temas, o bloqueio e os relatórios, aplique no banco a migração <b>20261230100000_self_service_manager.sql</b>.</p>}
       {error && <p className={css.bad} role="alert">{error}</p>}
       {note && <p className={css.good} role="status">{note}</p>}
-      {code && <div className={css.code} role="status"><span>Código de ativação de <b>{code.name}</b></span><strong>{code.code.slice(0, 4)}-{code.code.slice(4)}</strong><span>No aparelho, abra <b>{window.location.host}/autoatendimento</b> e digite este código. Vale 30 minutos e para um aparelho só.</span><button type="button" className={css.plain} onClick={() => setCode(null)}>Fechar</button></div>}
+      {code && <div className={css.code} role="status"><span>Código de ativação de <b>{code.name}</b></span><strong>{code.code.slice(0, 4)}-{code.code.slice(4)}</strong><span>No aparelho, abra <b>{window.location.host}/autoatendimento</b> e digite este código, ou abra nele o link de ativação. Vale 30 minutos e para um aparelho só.</span><div className={css.ends}><button type="button" className={css.blue} disabled={busy} onClick={() => void saveHere({ name: code.name, activationCode: code.code })}><Mark name="save" size={18} />Gravar neste aparelho</button><button type="button" className={css.plain} onClick={() => copy(`${kioskAddress()}#codigo=${code.code}`, 'Link de ativação copiado. Abra no aparelho do totem.')}><Mark name="copy" size={18} />Copiar link de ativação</button><button type="button" className={css.plain} onClick={() => setCode(null)}>Fechar</button></div></div>}
 
       {!parts || !data || !form ? <p className={css.empty}>{error ? '' : 'Carregando...'}</p> : <>
         {page === 'inicio' && <>
@@ -107,6 +126,7 @@ export function Manager() {
             <div><i><Mark name="tag" size={48} /></i><p><span>Código do Totem</span><b>{kiosk?.code ?? '—'}{kiosk?.code && <button type="button" className={css.copy} onClick={() => copy(kiosk.code!)} aria-label="Copiar o código"><Mark name="copy" size={22} /></button>}</b></p></div>
             <div data-tone="violet"><i><Mark name="chart" size={46} /></i><p><span>Última Venda</span><b>{(now && when(kiosk?.last_sale_at, now)) || 'Nenhuma'}</b></p></div>
           </div>
+          {access}
           <div className={css.split}>
             {kioskPanel}
             <LookPanel {...parts} />
@@ -114,7 +134,7 @@ export function Manager() {
             <div className={css.pile}><PayPanel {...parts} /><SafePanel {...parts} /></div>
           </div>
         </>}
-        {page === 'totens' && <>{kioskPanel}<KiosksPanel kiosks={data.kiosks} busy={busy} run={run} onCode={kioskCode} onPick={setPicked} /></>}
+        {page === 'totens' && <>{access}{kioskPanel}<KiosksPanel kiosks={data.kiosks} busy={busy} run={run} onCode={kioskCode} onPick={setPicked} /></>}
         {page === 'produtos' && <Panel mark="box" title="Produtos no totem">
           <p className={css.lead}><b>{data.product_count}</b> {data.product_count === 1 ? 'produto liberado' : 'produtos liberados'}. É a mesma marcação do cadastro de produtos.{data.blocked_count > 0 && ` ${data.blocked_count} marcado(s) não aparece(m) por precisar do operador: pesável, fracionado, com controle de idade ou grade.`}</p>
           <div className={old.page}><ProductPicker explain={explain} onChanged={reload} /></div></Panel>}
@@ -125,6 +145,24 @@ export function Manager() {
       </>}
     </div>
   </div>;
+}
+
+type Device = { saved: boolean; name: string } | null;
+const kioskAddress = () => `${window.location.origin}/autoatendimento`;
+
+/** Endereço da tela do cliente e a situação do aparelho em que o gerenciador está aberto. */
+function AccessPanel({ kiosk, device, busy, onCopy, onSave }: { kiosk?: Kiosk; device: Device; busy: boolean; onCopy: (t: string, done?: string) => void; onSave: (k: Kiosk) => Promise<void> }) {
+  const address = kioskAddress();
+  return <section className={css.access} aria-label="Link do totem">
+    <i><Mark name="link" size={26} /></i>
+    <p><span>Link do totem</span><a href="/autoatendimento" target="_blank" rel="noopener">{address.replace(/^https?:\/\//, '')}</a>
+      <small>{!device ? 'Abra este endereço no aparelho do cliente.' : device.saved ? <><Mark name="check" size={16} />Este aparelho está gravado{device.name && <> como <b>{device.name}</b></>}. Ele abre direto, sem pedir código.</> : 'Este aparelho ainda não está gravado como totem.'}</small></p>
+    <div>
+      {device && !device.saved && kiosk && <button type="button" className={css.plain} disabled={busy} onClick={() => void onSave(kiosk)}><Mark name="save" size={18} />Gravar neste aparelho</button>}
+      <button type="button" className={css.plain} onClick={() => onCopy(address, 'Link do totem copiado.')}><Mark name="copy" size={18} />Copiar link</button>
+      <a className={css.blue} href="/autoatendimento" target="_blank" rel="noopener"><Mark name="link" size={18} />Abrir totem</a>
+    </div>
+  </section>;
 }
 
 type KioskProps = { kiosk?: Kiosk; kiosks: Kiosk[]; busy: boolean; run: Run; now: Date | null; onPick: (id: string) => void; onCopy: (t: string) => void; onCode: (p: Record<string, unknown>, name: string) => Promise<boolean> };

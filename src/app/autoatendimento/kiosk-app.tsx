@@ -58,6 +58,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
   const [service, setService] = useState(false);
   const hold = useRef(0);
   const orders = useRef<{ reiniciar?: string; atualizar?: string } | null>(null);
+  const renewed = useRef(false);
   const requestId = useRef('');
   const has = useRef(false);
   const stale = useRef(false);
@@ -67,7 +68,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
   const load = useCallback(async () => {
     const products: TotemProduct[] = []; let after = ''; let head: Record<string, unknown> | null = null;
     for (let page = 0; page < 100; page++) {
-      const r = await api(`/api/autoatendimento/catalogo${after ? `?depois=${after}` : `?v=${KIOSK_VERSION}`}`);
+      const r = await api(`/api/autoatendimento/catalogo${after ? `?depois=${after}` : `?v=${KIOSK_VERSION}${renewed.current ? '' : '&renovar=1'}`}`);
       if (!after && r.comandos) {
         // Vale só o comando dado depois que esta página abriu.
         const sent = r.comandos as { reiniciar?: string; atualizar?: string }; const known = orders.current;
@@ -94,6 +95,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
       categories: (head?.categories as TotemCategory[]) ?? [], hasPin: head?.has_pin === true,
     };
     stale.current ||= Boolean(version && head?.versao && head.versao !== version);
+    renewed.current = true;
     has.current = true; setStore(next); setState('ready');
     void kvSet(SAVED, next).catch(() => {});
   }, [version]);
@@ -363,17 +365,25 @@ function Service({ onClose }: { onClose: () => void }) {
 }
 
 function Activate({ onDone }: { onDone: () => void }) {
-  const [code, setCode] = useState('');
+  // O link do módulo traz o código depois do #, que não vai para o servidor nem para os registros de acesso.
+  const [linked] = useState(() => (/^#codigo=([A-Za-z0-9-]{8,9})$/.exec(window.location.hash)?.[1] ?? '').toUpperCase());
+  const [code, setCode] = useState(linked);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function go(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setError('');
-    const r = await api('/api/autoatendimento/ativar', { codigo: code });
+  const [busy, setBusy] = useState(Boolean(linked));
+  const activate = useCallback(async (value: string) => {
+    const r = await api('/api/autoatendimento/ativar', { codigo: value });
     setBusy(false);
     if (r.ok) onDone();
     else setError(r.error === 'invalid_code' ? 'Código errado ou vencido. Gere outro em Autoatendimento, no Thor Gestão.' : r.error === 'module_disabled' ? 'O módulo Autoatendimento está desligado para esta empresa.' : r.error === 'migration_missing' ? 'O banco ainda não tem o Autoatendimento. Aplique a migração 20261226100000_totem_and_self_service.sql.' : 'Sem conexão. Tente de novo.');
-  }
-  return <form className={styles.center} onSubmit={go}>
+  }, [onDone]);
+  const tried = useRef(false);
+  useEffect(() => {
+    if (!linked || tried.current) return;
+    tried.current = true;
+    window.history.replaceState(null, '', window.location.pathname);
+    void activate(linked);
+  }, [linked, activate]);
+  return <form className={styles.center} onSubmit={e => { e.preventDefault(); setBusy(true); setError(''); void activate(code); }}>
     <b className={styles.bolt}>ϟ</b><h1>Ativar este totem</h1><p>No Thor Gestão, abra Autoatendimento, crie um totem e digite aqui o código mostrado.</p>
     <input className={own.code} value={code} onChange={e => setCode(e.target.value.toUpperCase().slice(0, 9))} aria-label="Código de ativação" autoComplete="off" autoFocus spellCheck={false} />
     {error && <p className={styles.bad} role="alert">{error}</p>}

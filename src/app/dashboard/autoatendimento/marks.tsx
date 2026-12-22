@@ -19,6 +19,7 @@ const P: Record<string, React.ReactNode> = {
   save: <path fillRule="evenodd" d="M3 2h14l5 5v13a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V3a1 1 0 0 1 1-1Zm4 2v5h9V4Zm-1 9v7h12v-7Z" />,
   shield: <path fillRule="evenodd" d="M12 1 2 4.500V11c0 6 4 10 10 12 6-2 10-6 10-12V4.500ZM7 8h10v5l-5 4-5-4Z" />,
   eye: <path fillRule="evenodd" d="M12 4C6 4 2 9 1 12c1 3 5 8 11 8s10-5 11-8c-1-3-5-8-11-8Zm0 2.500c4 0 7 3 8.300 5.500-1.300 2.500-4.300 5.500-8.300 5.500S5 14.500 3.700 12C5 9.500 8 6.500 12 6.500Zm0 2a3.500 3.500 0 1 1 0 7 3.500 3.500 0 0 1 0-7Z" />,
+  link: <path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" d="M14 4h6v6M20 4l-9 9M10 5H4v15h15v-6" />,
   plus: <path fill="none" stroke="currentColor" strokeWidth="2.800" strokeLinecap="round" d="M12 3v18M3 12h18" />,
   next: <path fill="none" stroke="currentColor" strokeWidth="2.800" strokeLinecap="round" strokeLinejoin="round" d="m8 3 9 9-9 9" />,
   up: <path fill="none" stroke="currentColor" strokeWidth="2.800" strokeLinecap="round" strokeLinejoin="round" d="m4 16 8-8 8 8" />,
