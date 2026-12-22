@@ -1,5 +1,6 @@
 'use client';
 
+import { moduleAllowed, OPT_IN_MODULES } from '@/lib/license-modules';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -202,7 +203,7 @@ export function ErpShellFrame({ identity, children }: { identity: ErpIdentity | 
 
   const activePath = override?.pathname === pathname ? override.value : (activePathAliases[pathname] ?? pathname);
 
-  const allowed = useCallback((link: MenuLink) => link.module === 'dashboard' || licensed === null || licensed[link.module] !== false, [licensed]);
+  const allowed = useCallback((link: MenuLink) => link.module === 'dashboard' || (licensed === null ? !OPT_IN_MODULES.has(link.module) : moduleAllowed(licensed, link.module)), [licensed]);
   const visibleMenu = useMemo(() => advancedMenu.map(group => filterGroup(group, allowed)).filter(group => group.sections.length > 0), [allowed]);
   const visibleSettings = useMemo(() => filterGroup(settingsGroup, allowed), [allowed]);
   const allVisible = useMemo(() => [...visibleMenu, visibleSettings].flatMap(groupLinks), [visibleMenu, visibleSettings]);

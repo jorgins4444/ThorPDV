@@ -1,11 +1,13 @@
 /**
- * Base de cliente pelo endereço acessado (subdomínio do domínio principal).
+ * Base de cliente pelo endereço acessado (subdomínio do domínio principal),
+ * ou loja do Varejo Digital (slug da loja ou domínio próprio).
  * A regra fica no banco (public.tenant_resolve_host); aqui só há o tipo,
  * os nomes dos cabeçalhos e um cache curto por endereço.
  */
 
 export type HostTenant =
   | { kind: 'tenant'; subdomain: string; name: string }
+  | { kind: 'store'; slug: string; name: string }
   | { kind: 'unknown'; subdomain?: string }
   | { kind: 'main' }
   | { kind: 'none' };
@@ -18,6 +20,9 @@ export function parseHostTenant(data: unknown): HostTenant {
   const value = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
   if (value.kind === 'tenant' && typeof value.subdomain === 'string' && typeof value.name === 'string') {
     return { kind: 'tenant', subdomain: value.subdomain, name: value.name };
+  }
+  if (value.kind === 'store' && typeof value.slug === 'string' && /^[a-z0-9-]{1,63}$/.test(value.slug)) {
+    return { kind: 'store', slug: value.slug, name: typeof value.name === 'string' ? value.name : '' };
   }
   if (value.kind === 'unknown') return { kind: 'unknown', subdomain: typeof value.subdomain === 'string' ? value.subdomain : undefined };
   if (value.kind === 'main') return { kind: 'main' };
