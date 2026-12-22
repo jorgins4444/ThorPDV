@@ -282,7 +282,9 @@ Outras rotas: `GET /api/health`, `GET /api/release` (os dois com versão fixa no
 
 ## 8. ThorPDV Desktop (Electron)
 
-A versão atual é **0.9.51** (`desktop-pdv/package.json`), com appId `br.com.thorpdv.desktop`.
+A versão atual é **0.9.52** (`desktop-pdv/package.json`), com appId `br.com.thorpdv.desktop`.
+
+Desde a 0.9.52, o caixa segue a opção "juros do cartão pagos pelo cliente" do Thor Gestão. Ele mostra o valor a passar na maquininha, imprime os juros no recibo e os soma ao esperado do cartão no fechamento. Os juros ficam fora do total da venda e da NFC-e, como na venda web. Depende da migração `20261229100000_pdv_card_interest.sql`; sem ela, o caixa não cobra juros.
 
 ### 8.1 Processos e inicialização
 
@@ -586,7 +588,7 @@ O licenciamento é gerido no ThorControl e fica em `tenant_licenses`, com histó
 | `pdv-desktop.yml` | push em `main` que toca `desktop-pdv/**`, ou manual | **Release oficial do Desktop:** `node --check`, build NSIS, `.sha256`, GitHub Release `pdv-v<versão>` (nunca sobrescreve uma release existente) |
 | `pdv-catalog-tests.yml` | PR que toca o desktop ou o catálogo | Testes `node --test` do catálogo local-first |
 | `pdv-catalog-staging.yml` | manual (environment `staging`) | Aplica a migration v0930 e roda o smoke test SQL no staging. **É o único workflow que mexe em banco** |
-| `pdv-windows-homologacao.yml` | PR que toca o desktop | Build de homologação (artifact). ⚠️ Exige a versão `0.9.28`, mas o pacote está em 0.9.51, então **falha em todo PR do desktop** |
+| `pdv-windows-homologacao.yml` | PR que toca o desktop | Testes e build de homologação (artifact), com a versão do `package.json` |
 | `pdv-release-checksum-readback.yml` | push no próprio arquivo | Grava o SHA-256 em `release-metadata/` (abandonado em 0.8.84) |
 | `restore-exe079-runtime.yml`, `build-exe079-rc*.yml` (5) | push no próprio arquivo | Recuperação histórica do runtime 0.8.79 (obsoletos) |
 | `oneoff-*.yml` (8) | push no próprio arquivo | Rodam uma vez um script Python de patch (`.github/scripts/`, `scripts/`) e fazem commit direto em `main`. Rodar de novo falha de propósito |
@@ -671,7 +673,6 @@ Itens em ordem aproximada de impacto, para orientar o trabalho:
 1. **Baseline do banco ausente:** não dá para recriar o banco a partir do repositório (ver 9.1).
 2. **Edge Function `itau-bolecode-production` fora do repositório.**
 3. **Deploy manual** de migrations e Edge Functions; não há `config.toml`.
-4. **Workflow de homologação quebrado:** exige a versão 0.9.28, mas o pacote está em 0.9.51.
 
 **PDV Desktop**
 5. **Venda a prazo possivelmente sem `term`/`salesOrderId` no evento enviado**. `v3.finalizeSale` monta o `sale_completed` sem passar por `this.event`, então os wrappers de `commercial-v070` e `sale-identity-v830` não alteram o payload. Precisa ser verificado.

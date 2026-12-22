@@ -93,7 +93,7 @@ function installCatalogLocalFirstV0930(ThorAgent, Store) {
         for(const [col,max] of Object.entries({trade_name:240,state_registration:30,street:240,number:20,complement:120,neighborhood:120,city:120,state:2,zip_code:8}))payload[col]=trim(input[col],max);
         payload.zip_code=digits(input.zip_code);
         payload.state=payload.state.toUpperCase();
-        if(!/^\\d{8}$/.test(payload.zip_code)||!payload.street||!payload.number||!payload.neighborhood||!payload.city||!/^[A-Z]{2}$/.test(payload.state))throw new Error('invalid_customer_address');
+        if(!/^\d{8}$/.test(payload.zip_code)||!payload.street||!payload.number||!payload.neighborhood||!payload.city||!/^[A-Z]{2}$/.test(payload.state))throw new Error('invalid_customer_address');
         const before = this.db.prepare('select * from customers where id=?').get(id);
         payload.local_before = before ? {
           name:before.name,document:before.document,email:before.email,

@@ -22,6 +22,7 @@ function v44Translate(code,parts){
     supervisor_authorization_required:'Esta operação exige autorização de supervisor.',
     payment_exceeds_total:'Os pagamentos ultrapassam o total da venda.',
     payment_method_not_enabled:'Esta forma de pagamento está desabilitada.',
+    invalid_card_interest:'Os juros do cartão não conferem. Remova o pagamento e adicione de novo.',
     term_sale_requires_customer:'Venda a prazo exige um cliente identificado.',
     sale_not_found:'Venda não encontrada.',
     sync_recovery_failed:'A recuperação da venda não foi concluída.',

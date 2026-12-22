@@ -32,4 +32,4 @@ jobs:
           node --check renderer/catalog-local-first-v0930.js
           node --check tests/catalog-local-first-v0930.test.js
       - name: Run offline-first tests
-        run: node --test tests/catalog-local-first-v0930.test.js
+        run: node --test tests/catalog-local-first-v0930.test.js tests/card-interest.test.js

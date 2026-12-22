@@ -1,4 +1,5 @@
 const { Store } = require('./store');
+const { cardInterestOf } = require('./card-interest');
 
 function json(value,fallback){try{return JSON.parse(value||'')}catch{return fallback}}
 function text(value){return String(value??'').trim()}
@@ -25,6 +26,7 @@ function installSalesOptionsV071(ThorAgent){
 
   Store.prototype.applyPull=function(data){
     originalApplyPull.call(this,data);
+    if(typeof data?.card_interest_to_customer==='boolean')this.set('card_interest_to_customer',data.card_interest_to_customer?'1':'0');
     const hasMethods=Array.isArray(data?.sales_payment_methods);
     const hasBrands=Array.isArray(data?.card_brands);
     const hasAcquirers=Array.isArray(data?.card_acquirers);
@@ -43,7 +45,7 @@ function installSalesOptionsV071(ThorAgent){
     const brands=this.db.prepare('select payload from card_brands_local order by sort_order,name').all().map(r=>json(r.payload,{}));
     const acquirers=this.db.prepare('select payload from card_acquirers_local order by preferred desc,name,cnpj').all().map(r=>json(r.payload,{}));
     const installments=this.db.prepare('select payload from credit_installments_local order by installments').all().map(r=>json(r.payload,{}));
-    return {payment_methods:methods,card_brands:brands,card_acquirers:acquirers,credit_installments:installments,payment_terms:typeof this.paymentTerms==='function'?this.paymentTerms():[]};
+    return {payment_methods:methods,card_brands:brands,card_acquirers:acquirers,credit_installments:installments,card_interest_to_customer:this.get('card_interest_to_customer','0')==='1',payment_terms:typeof this.paymentTerms==='function'?this.paymentTerms():[]};
   };
   ThorAgent.prototype.salesOptions=function(){return this.store.salesOptions()};
 
@@ -63,6 +65,7 @@ function installSalesOptionsV071(ThorAgent){
         if(brands.size&&!brands.has(brand))throw new Error('card_brand_required_or_not_enabled');
         if(acquirers.size&&!acquirers.has(acquirer))throw new Error('card_acquirer_required_or_not_enabled');
         if(method==='credit_card'&&installments.size&&!installments.has(count))throw new Error('credit_installment_not_enabled');
+        if(method==='credit_card')cardInterestOf(p,true);
         p.provider=acquirer;p.metadata={...meta,card_brand_code:brand,card_acquirer_cnpj:acquirer,card_installments:count};
       }
     }

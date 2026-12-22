@@ -26,6 +26,7 @@ const newTestStore=()=>{
   const store=new Store(dir);
   return {store,close:()=>{store.db.close();fs.rmSync(dir,{recursive:true,force:true});}};
 };
+const address={zip_code:'60000-000',street:'Rua Teste',number:'10',neighborhood:'Centro',city:'Fortaleza',state:'ce'};
 const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 test('validação local de CPF e CNPJ',()=>{
@@ -39,11 +40,11 @@ test('cliente salvo com CPF e outbox na mesma transação',()=>{
   const {store,close}=newTestStore();
   try{
     const agent=new FakeAgent(store);
-    const r=agent.catalogLocalSave('customer_save',{id,name:'Cliente local',type:'PF',document:'529.982.247-25',email:'cliente@teste.local'});
+    const r=agent.catalogLocalSave('customer_save',{id,name:'Cliente local',type:'PF',document:'529.982.247-25',email:'cliente@teste.local',...address});
     assert.equal(r.state,'pending');
     assert.equal(store.db.prepare('select document from customers where id=?').get(id).document,'52998224725');
     assert.equal(store.catalogOutbox().length,1);
-    assert.throws(()=>agent.catalogLocalSave('customer_save',{name:'Outro',type:'PF',document:'111.111.111-11'}),/invalid_document/);
+    assert.throws(()=>agent.catalogLocalSave('customer_save',{name:'Outro',type:'PF',document:'111.111.111-11',...address}),/invalid_document/);
     assert.equal(store.catalogOutbox().length,1);
   }finally{close();}
 });
@@ -128,7 +129,7 @@ test('rejeição de regra de negócio não fica em retry infinito, e descarte de
     agent.deviceToken=()=> 'token-de-teste';
     agent.sync.request=async()=>({ok:true,applied:false,error:'category_not_found'});
     const first=agent.catalogLocalSave('product_create',{id,name:'Produto sem grupo',unit:'UN',cost_price:1,sale_price:3,category:'Inexistente'});
-    const next=agent.catalogLocalSave('customer_save',{name:'Novo Cliente'});
+    const next=agent.catalogLocalSave('customer_save',{name:'Novo Cliente',...address});
     const result=await agent.flushCatalogOutbox();
     assert.equal(result.ok,false);
     assert.equal(store.db.prepare('select state from catalog_outbox where event_id=?').get(first.event_id).state,'rejected');
@@ -146,7 +147,7 @@ test('erro de transporte preserva evento para nova tentativa',async()=>{
     const agent=new FakeAgent(store);
     agent.deviceToken=()=> 'token-de-teste';
     agent.sync.request=async()=>{throw new Error('sync_timeout');};
-    const mutation=agent.catalogLocalSave('customer_save',{name:'Cliente desconectado'});
+    const mutation=agent.catalogLocalSave('customer_save',{name:'Cliente desconectado',...address});
     const result=await agent.flushCatalogOutbox();
     assert.equal(result.ok,false);
     const row=store.db.prepare('select state,attempts,error from catalog_outbox where event_id=?').get(mutation.event_id);
@@ -185,7 +186,7 @@ test('push respeita dependência de produto e cliente antes de vendas e fechamen
   try{
     const agent=new FakeAgent(store);
     const product=agent.catalogLocalSave('product_create',{id,name:'Produto local',unit:'UN',cost_price:1,sale_price:2});
-    const c=agent.catalogLocalSave('customer_save',{name:'Cliente local'});
+    const c=agent.catalogLocalSave('customer_save',{name:'Cliente local',...address});
     const sent=[];
     const sync=new SyncEngine({store,apiBase:'https://example.invalid',tokenProvider:()=> 'fake'});
     sync.request=async(_path,data)=>{sent.push(data.events.map(e=>e.type));return {ok:true,results:[]};};
@@ -208,7 +209,7 @@ test('pull preserva preço pendente mesmo com rejeição anterior na fila',()=>{
   const {store,close}=newTestStore();
   try{
     const agent=new FakeAgent(store);
-    const rejected=agent.catalogLocalSave('customer_save',{name:'Cliente sem validação'});
+    const rejected=agent.catalogLocalSave('customer_save',{name:'Cliente sem validação',...address});
     agent.catalogLocalSave('product_create',{id,name:'Produto',unit:'UN',cost_price:2,sale_price:7});
     agent.catalogLocalSave('product_price',{id,sale_price:11});
     store.catalogSetState(rejected.event_id,'rejected','document_already_registered');

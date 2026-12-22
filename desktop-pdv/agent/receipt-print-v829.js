@@ -1,3 +1,4 @@
+const { cardInterestOf } = require('./card-interest');
 const { execFile } = require('child_process');
 const QRCode = require('qrcode');
 const hardware = require('./hardware');
@@ -165,7 +166,13 @@ function appendItemsAndTotals(lines, sale, width) {
   if (payments.length) {
     lines.push(sep);
     lines.push('PAGAMENTO');
-    for (const p of payments) lines.push(leftRight(paymentLabels[p?.method] || String(p?.method || 'PAGAMENTO').toUpperCase(), `R$ ${money(p?.amount || 0)}`, width));
+    for (const p of payments) {
+      lines.push(leftRight(paymentLabels[p?.method] || String(p?.method || 'PAGAMENTO').toUpperCase(), `R$ ${money(p?.amount || 0)}`, width));
+      const interest = cardInterestOf(p);
+      if (!interest) continue;
+      lines.push(leftRight(`  JUROS DO CARTAO (${Number(p.metadata?.card_installments || 1)}x)`, `R$ ${money(interest)}`, width));
+      lines.push(leftRight('  TOTAL NO CARTAO', `R$ ${money(Number(p.amount || 0) + interest)}`, width));
+    }
   }
 }
 
