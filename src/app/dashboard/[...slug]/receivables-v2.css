@@ -43,3 +43,7 @@
   .recv2-credit-box { display: grid !important; }
   .recv2-credit-box small { margin: 0; text-align: left; }
 }
+
+/* Multa e juros no recebimento */
+.recv2-late{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;align-items:end;margin:20px 24px 0;padding:16px;border:1px solid #f0d9a8;border-radius:12px;background:#fffaf0}.recv2-late p{grid-column:1/-1;margin:0;font-size:13px;line-height:1.5;color:#5c4a1f}.recv2-late label{display:grid}.recv2-late>div{display:grid;gap:4px;padding-bottom:6px}.recv2-late>div span{font-size:12px;color:#5c4a1f}.recv2-late>div b{font-size:18px;color:#182234}.recv2-late>button{grid-column:1/-1;justify-self:start;border:0;padding:0;background:none;color:#7a5200;font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer}.recv2-settle-error{margin:0 24px 16px;font-size:13px;color:#b42318}
+@media(max-width:640px){.recv2-late{grid-template-columns:1fr 1fr}.recv2-late>div{grid-column:1/-1}}

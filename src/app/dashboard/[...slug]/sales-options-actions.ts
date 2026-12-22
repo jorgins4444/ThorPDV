@@ -25,7 +25,8 @@ async function branchPaymentParameters(pToken:string){
 export async function salesOptionsGet(){
   const pToken=await token();
   const r=await rpc('erp_sales_options_get',{p_token:pToken});
-  const branch=await branchPaymentParameters(pToken);
+  const [branch,fees]=await Promise.all([branchPaymentParameters(pToken),rpc('erp_sales_fees_get',{p_token:pToken})]);
+  const lateRules=obj(fees.terms);
   const parameters=branch.ok?branch.parameters:{};
   const mapping=obj(parameters.card_brand_acquirers);
   const acquirers=Array.isArray(r.card_acquirers)?r.card_acquirers:[];
@@ -38,10 +39,13 @@ export async function salesOptionsGet(){
   return {
     ok:Boolean(r.ok),error:r.error,
     payment_methods:Array.isArray(r.payment_methods)?r.payment_methods:[],
-    payment_terms:Array.isArray(r.payment_terms)?r.payment_terms:[],
+    payment_terms:(Array.isArray(r.payment_terms)?r.payment_terms:[]).map(t=>({...t,...obj(lateRules[text(t.id)])})),
     card_brands:cardBrands,
     card_acquirers:acquirers,
     credit_installments:Array.isArray(r.credit_installments)?r.credit_installments:[],
+    card_interest_to_customer:fees.card_interest_to_customer===true,
+    // Sem a migração de juros e multa, os campos novos ficam bloqueados na tela.
+    fees_ready:fees.ok===true,
     session_rules:obj(parameters.sales_session),
     branch_id:branch.branchId
   };
@@ -50,7 +54,8 @@ export async function salesPaymentMethodSave(payload:Row){const pToken=await tok
 export async function salesCardBrandSave(payload:Row){const pToken=await token();return rpc('erp_sales_card_brand_save',{p_token:pToken,p_payload:payload});}
 export async function salesCardAcquirerSave(payload:Row){const pToken=await token();return rpc('erp_sales_card_acquirer_save',{p_token:pToken,p_payload:payload});}
 export async function salesCreditInstallmentSave(payload:Row){const pToken=await token();return rpc('erp_sales_credit_installment_save',{p_token:pToken,p_payload:payload});}
-export async function salesPaymentTermSave(payload:Row){const pToken=await token();return rpc('erp_payment_term_save',{p_token:pToken,p_payload:payload});}
+export async function salesPaymentTermSave(payload:Row,withLateRules:boolean){const pToken=await token();return rpc(withLateRules?'erp_payment_term_save_v2':'erp_payment_term_save',{p_token:pToken,p_payload:payload});}
+export async function salesCardInterestModeSave(chargeCustomer:boolean){const pToken=await token();return rpc('erp_card_interest_mode_set',{p_token:pToken,p_charge_customer:chargeCustomer});}
 
 export async function salesCardBrandAcquirerSave(payload:Row){
   const pToken=await token();

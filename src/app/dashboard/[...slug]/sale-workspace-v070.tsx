@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { dashboardLoad } from '../actions';
+import { cardInterest } from '@/lib/payment-fees';
 import { PaymentGlyph, SaleIcon } from './sale-icons';
 import styles from './sale-studio.module.css';
 import { erpCreateSale } from './actions';
@@ -23,7 +24,7 @@ type CartItem={product_id:string;name:string;sku:string;unit:string;quantity:num
 type DayStats={total:number;count:number;ticket:number;change:number|null};
 const RECENT_KEY='thor:sale:recent:v1';
 const localDay=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-type SalesOptions={payment_methods:Row[];payment_terms:Row[];card_brands:Row[];card_acquirers:Row[];credit_installments:Row[]};
+type SalesOptions={payment_methods:Row[];payment_terms:Row[];card_brands:Row[];card_acquirers:Row[];credit_installments:Row[];card_interest_to_customer?:boolean};
 type DiscountTarget={scope:'item'|'sale';index?:number}|null;
 type Payment={method:string;amount:number;brand:string;acquirer:string;installments:number};
 const DRAFT_KEY='thor:sale:draft:v1';
@@ -204,6 +205,8 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
   const overLimit=limit!==null&&limit+0.001<financed;
   const isDraftCard=draftMethod==='credit_card'||draftMethod==='debit_card';
   const draftValue=parseMoney(draftAmount);
+  const draftApplied=round2(Math.min(draftValue,remaining));
+  const draftInterest=interestOf({method:draftMethod,amount:draftApplied,brand:'',acquirer:'',installments:draftInstallments});
   const draftChange=draftMethod==='cash'?round2(Math.max(draftValue-remaining,0)):0;
   const methodName=(code:string)=>str(methods.find(m=>str(m.code)===code)?.name||code);
   const hasSearch=search.trim().length>0;
@@ -311,9 +314,15 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
     setDiscountTarget(null);setDiscountInput(0);
   }
 
+  /** Juros do parcelamento pagos pelo cliente: somados na maquininha, fora do total da venda. */
+  function interestOf(p:Payment){
+    if(!salesOptions.card_interest_to_customer||p.method!=='credit_card')return 0;
+    return cardInterest(p.amount,creditInstallments.find(x=>num(x.installments)===p.installments)?.interest_percent);
+  }
   function paymentPayload(p:Payment){
     const card=p.method==='credit_card'||p.method==='debit_card';
-    return {method:p.method,amount:p.amount,...(card?{provider:p.acquirer,card_brand_code:p.brand,card_acquirer_cnpj:p.acquirer,card_installments:p.method==='credit_card'?p.installments:1}:{})};
+    const interestAmount=interestOf(p);
+    return {method:p.method,amount:p.amount,...(interestAmount>0?{interest_amount:interestAmount}:{}),...(card?{provider:p.acquirer,card_brand_code:p.brand,card_acquirer_cnpj:p.acquirer,card_installments:p.method==='credit_card'?p.installments:1}:{})};
   }
   function validateCard(paymentMethod:string,brand:string,acquirer:string,inst:number){
     if(paymentMethod!=='credit_card'&&paymentMethod!=='debit_card')return '';
@@ -388,8 +397,9 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
     const termInfo=r.term as Row|undefined;
     const buyer=customer?.id?customer.name:customer?'Consumidor':'Consumidor não identificado';
     const paymentLabel=condition==='term'?[...payments.map(p=>methodName(p.method)),`${termKind(selectedTerm)} (${installments}x)`].filter((v,i,a)=>a.indexOf(v)===i).join(' + '):payments.map(p=>methodName(p.method)).filter((v,i,a)=>a.indexOf(v)===i).join(' + ');
+    const cardExtra=round2(payments.reduce((sum,p)=>sum+interestOf(p),0));
     const change=lastChange;
-    window.dispatchEvent(new CustomEvent('thorgestao:sale-completed',{detail:{sale_id:str(r.sale_id??''),number:r.number,subtotal,discount:saleDiscount,total:num(r.total??total),items:cart.map(i=>({name:i.name,sku:i.sku,quantity:i.quantity,price:i.price,discount:i.discount})),payment:paymentLabel,change,customer:buyer,document:customer?.document??'',date:new Date().toLocaleString('pt-BR')}}));
+    window.dispatchEvent(new CustomEvent('thorgestao:sale-completed',{detail:{sale_id:str(r.sale_id??''),number:r.number,subtotal,discount:saleDiscount,total:num(r.total??total),items:cart.map(i=>({name:i.name,sku:i.sku,quantity:i.quantity,price:i.price,discount:i.discount})),payment:cardExtra>0?`${paymentLabel} (+ ${money(cardExtra)} de juros do cartão)`:paymentLabel,change,customer:buyer,document:customer?.document??'',date:new Date().toLocaleString('pt-BR')}}));
     setMessage(condition==='term'?`Venda nº ${String(r.number)} concluída. ${String(termInfo?.installments??installments)} parcela(s) de ${termKind(selectedTerm)} em Contas a Receber de ${buyer}.`:`Venda nº ${String(r.number)} concluída: ${money(r.total??total)}${change>0?` · troco ${money(change)}`:''}.`);
     resetSale();setLastChange(0);
     void loadStats();
@@ -399,7 +409,7 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
   const cardFields=<div className={styles.cardRow}>
     <label>Bandeira<select value={draftBrand} onChange={e=>setDraftBrand(e.target.value)}><option value="">Selecione...</option>{brands.map(x=><option key={str(x.code)} value={str(x.code)}>{str(x.name)}</option>)}</select></label>
     <label>Credenciadora<select value={draftAcquirer} onChange={e=>setDraftAcquirer(e.target.value)}><option value="">Selecione...</option>{acquirers.map(x=><option key={str(x.cnpj)} value={str(x.cnpj)}>{str(x.name)}</option>)}</select></label>
-    {draftMethod==='credit_card'&&<label>Parcelas<select value={draftInstallments} onChange={e=>setDraftInstallments(Math.max(num(e.target.value),1))}>{creditInstallments.map(x=><option key={num(x.installments)} value={num(x.installments)}>{num(x.installments)}x{num(x.interest_percent)>0?` · taxa ${num(x.interest_percent).toLocaleString('pt-BR')}%`:''}</option>)}</select></label>}
+    {draftMethod==='credit_card'&&<label>Parcelas<select value={draftInstallments} onChange={e=>setDraftInstallments(Math.max(num(e.target.value),1))}>{creditInstallments.map(x=><option key={num(x.installments)} value={num(x.installments)}>{num(x.installments)}x{num(x.interest_percent)>0?` · ${salesOptions.card_interest_to_customer?'juros':'taxa da loja'} ${num(x.interest_percent).toLocaleString('pt-BR')}%`:''}</option>)}</select></label>}
   </div>;
 
   const termMethods=(['crediario','boleto'] as const).filter(k=>terms.some(t=>str(t.method)===k)).map(k=>({code:k as string,name:k==='boleto'?'Boleto a prazo':'Crediário'}));
@@ -566,7 +576,7 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
         <SaleCustomerPicker inline value={customer} onChange={c=>{setCustomer(c);setCheckoutError('')}} onRegister={setRegisterSeed} registeredOnly={condition==='term'}/>
         {condition==='term'&&!customer?.id&&<p className={styles.partialLine}>Venda a prazo exige um cliente cadastrado.</p>}
         {fiscalBlock&&<p className={styles.sheetError} role="alert">{fiscalBlock}</p>}
-        {payments.length>0&&<ul className={styles.payList}>{payments.map((p,n)=><li key={n}><PaymentGlyph code={p.method}/><span><b>{methodName(p.method)}</b>{(p.method==='credit_card'||p.method==='debit_card')&&<small>{str(brands.find(b=>str(b.code)===p.brand)?.name||p.brand)}{p.method==='credit_card'?` · ${p.installments}x`:''}</small>}</span><strong>{money(p.amount)}</strong><button type="button" onClick={()=>removePayment(n)} aria-label={`Remover pagamento ${methodName(p.method)}`}><SaleIcon.trash size={16}/></button></li>)}</ul>}
+        {payments.length>0&&<ul className={styles.payList}>{payments.map((p,n)=><li key={n}><PaymentGlyph code={p.method}/><span><b>{methodName(p.method)}</b>{(p.method==='credit_card'||p.method==='debit_card')&&<small>{str(brands.find(b=>str(b.code)===p.brand)?.name||p.brand)}{p.method==='credit_card'?` · ${p.installments}x`:''}{interestOf(p)>0?` · juros ${money(interestOf(p))} · passar ${money(p.amount+interestOf(p))}`:''}</small>}</span><strong>{money(p.amount)}</strong><button type="button" onClick={()=>removePayment(n)} aria-label={`Remover pagamento ${methodName(p.method)}`}><SaleIcon.trash size={16}/></button></li>)}</ul>}
         {lastChange>0&&remaining<=0.009&&<p className={styles.changeLine}>Troco: <b>{money(lastChange)}</b></p>}
         {remaining>0.009&&condition==='immediate'&&<>
           <p className={styles.sheetLabel}>Forma de pagamento</p>
@@ -580,6 +590,7 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
             <button type="button" className={styles.fillBtn} onClick={()=>setDraftAmount(moneyInput(remaining))}>Valor total<br/><b>{money(remaining)}</b></button>
             <button type="button" className={styles.addPayBtn} onClick={addPayment}><SaleIcon.plus size={18}/>Receber</button>
           </div>
+          {draftInterest>0&&<p className={styles.changeLine}>Passe na maquininha: <b>{money(draftApplied+draftInterest)}</b> em {draftInstallments}x de {money((draftApplied+draftInterest)/draftInstallments)} (juros de {money(draftInterest)}).</p>}
           {draftChange>0&&<p className={styles.changeLine}>Troco a devolver: <b>{money(draftChange)}</b></p>}
           {draftValue>0&&draftValue<remaining-0.009&&<p className={styles.partialLine}>Recebimento parcial: depois de {money(draftValue)} ainda faltarão {money(round2(remaining-draftValue))}, que podem ser pagos com outra forma ou a prazo.</p>}
         </>}

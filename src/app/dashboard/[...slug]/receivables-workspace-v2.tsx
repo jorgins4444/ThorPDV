@@ -1,10 +1,11 @@
 'use client';
 
-import { FormEvent, useMemo, useState, useTransition } from 'react';
+import { FormEvent, useMemo, useRef, useState, useTransition } from 'react';
 import {
   erpClassifyReceivable,
   erpCreateReceivable,
   erpReceivableDetail,
+  erpReceivableLatePreview,
   erpReceivablesList,
   erpReverseReceivable,
   erpSettleReceivable,
@@ -25,6 +26,8 @@ type Props = {
 };
 
 const money = (v: unknown) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const cents = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+const percent = (v: unknown) => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 4 });
 const text = (v: unknown) => (v == null ? '' : String(v));
 const date = (v: unknown) => {
   if (!v) return '—';
@@ -60,6 +63,9 @@ const errorLabel = (value: unknown) => {
     invalid_payment_method: 'Forma de recebimento indisponível.',
     invalid_financial_category: 'Selecione uma categoria financeira válida para receitas.',
     invalid_chart_account: 'Selecione uma conta analítica válida do Plano de Contas.',
+    invalid_late_charges: 'Multa e juros não podem ser negativos.',
+    receivable_not_late: 'Na data informada a parcela ainda não estava vencida. Tire a multa e os juros.',
+    amount_below_late_charges: 'O valor recebido precisa ser maior que a multa e os juros. Reduza os encargos ou aumente o valor.',
     invalid_cost_center: 'Selecione um centro de custo válido.',
   };
   return map[e] || e;
@@ -83,6 +89,12 @@ export function ReceivablesWorkspaceV2({ initial, customers, accounts, paymentMe
   const [method, setMethod] = useState('cash');
   const [notes, setNotes] = useState('');
   const [settling, setSettling] = useState(false);
+  const [late, setLate] = useState<Row | null>(null);
+  const [lateFee, setLateFee] = useState(0);
+  const [lateInterest, setLateInterest] = useState(0);
+  const [lateLoading, setLateLoading] = useState(false);
+  const [settleError, setSettleError] = useState('');
+  const lateCall = useRef(0);
   const [detail, setDetail] = useState<Row | null>(null);
   const [detailLoading, setDetailLoading] = useState('');
   const [reverseTarget, setReverseTarget] = useState<Row | null>(null);
@@ -128,6 +140,7 @@ export function ReceivablesWorkspaceV2({ initial, customers, accounts, paymentMe
     }, { amount: 0, paid: 0, due: 0, today: 0, late: 0 });
   }, [shown]);
   const paging = usePaging(shown);
+  const settleTotal = cents(Number(selected?.remaining || 0) + lateFee + lateInterest);
   const pageIds = paging.visible.map(r => text(r.id));
   const pagePicked = pageIds.length > 0 && pageIds.every(id => picked.has(id));
   const pickedRows = shown.filter(r => picked.has(text(r.id)));
@@ -232,18 +245,40 @@ export function ReceivablesWorkspaceV2({ initial, customers, accounts, paymentMe
     await reload();
   }
 
+  /** Busca multa e juros na data do recebimento e sugere o valor cheio. */
+  async function loadLate(row: Row, day: string) {
+    const call = ++lateCall.current;
+    const remaining = Number(row.remaining || 0);
+    setLate(null); setLateFee(0); setLateInterest(0); setSettleAmount(remaining);
+    if (!day || !row.due_date || day <= text(row.due_date).slice(0, 10)) { setLateLoading(false); return; }
+    setLateLoading(true);
+    const r: Row = await erpReceivableLatePreview(String(row.id), day).catch(() => ({ ok: false, error: 'offline' }));
+    if (call !== lateCall.current) return;
+    setLateLoading(false);
+    if (!r.ok) { if (r.error !== 'late_not_installed') setSettleError('Não foi possível calcular a multa e os juros. Feche e abra o recebimento para tentar de novo.'); return; }
+    const fee = Number(r.late_fee || 0), interest = Number(r.late_interest || 0);
+    setLate(r); setLateFee(fee); setLateInterest(interest); setSettleAmount(cents(remaining + fee + interest));
+  }
+  /** Mudar os encargos acompanha o valor quando ele era o total; valor parcial digitado fica como está. */
+  function changeCharges(fee: number, interest: number) {
+    if (Math.abs(settleAmount - settleTotal) < 0.005) setSettleAmount(cents(Number(selected?.remaining || 0) + fee + interest));
+    setLateFee(fee); setLateInterest(interest);
+  }
   function openSettlement(row: Row) {
     setSelected(row);
-    setSettleAmount(Number(row.remaining || 0));
     setSettleDate(today());
+    setSettleError('');
+    void loadLate(row, today());
     setMethod(String(methods.find(m => String(m.code) === 'cash')?.code || methods[0]?.code || 'cash'));
     setNotes('');
   }
   async function settle() {
     if (!selected) return;
-    setSettling(true); setMessage('');
+    setSettling(true); setMessage(''); setSettleError('');
     const r = await erpSettleReceivable(String(selected.id), {
       amount: settleAmount,
+      late_fee: lateFee,
+      late_interest: lateInterest,
       payment_method: method,
       destination_type: 'bank_account',
       bank_account_id: String(internalCash?.id || ''),
@@ -252,9 +287,9 @@ export function ReceivablesWorkspaceV2({ initial, customers, accounts, paymentMe
       notes,
     });
     setSettling(false);
-    if (!r.ok) { setMessage(errorLabel(r.error)); return; }
+    if (!r.ok) { setSettleError(errorLabel(r.error)); return; }
     setSelected(null);
-    setMessage('Recebimento registrado no Caixa Interno. O fechamento do caixa do PDV não foi alterado.');
+    setMessage(`${lateFee + lateInterest > 0 ? `Recebidos ${money(settleAmount)}, sendo ${money(lateFee)} de multa e ${money(lateInterest)} de juros. ` : ''}Recebimento registrado no Caixa Interno. O fechamento do caixa do PDV não foi alterado.`);
     await reload();
   }
   async function openDetail(row: Row) {
@@ -341,7 +376,7 @@ export function ReceivablesWorkspaceV2({ initial, customers, accounts, paymentMe
 
     {classifyTarget && <div className="recv2-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !saving) setClassifyTarget(null); }}><section className="recv2-modal create"><header><div><span>CLASSIFICAÇÃO GERENCIAL</span><h3>{text(classifyTarget.customer) || 'Conta a receber'}</h3><p>{text(classifyTarget.description)} · {money(classifyTarget.amount)}</p></div><button type="button" onClick={() => setClassifyTarget(null)}>×</button></header><form onSubmit={classifyReceivable}><div className="recv2-form-grid"><label className="wide">Categoria financeira<select required name="financial_category_id" defaultValue={text(classifyTarget.financial_category_id) || text(defaultCategory?.id)} onChange={e=>syncAccountFromCategory(e.currentTarget)}><option value="">Selecione...</option>{receivableCategories.map(c => <option key={text(c.id)} value={text(c.id)}>{text(c.code)} · {text(c.name)}</option>)}</select></label><label className="wide">Plano de Contas<select required name="chart_account_id" defaultValue={text(classifyTarget.chart_account_id) || text(defaultAccount?.id)}><option value="">Selecione...</option>{postingAccounts.map(a=><option key={text(a.id)} value={text(a.id)}>{text(a.code)} · {text(a.name)}</option>)}</select></label><label className="wide">Centro de custo<select name="cost_center_id" defaultValue={text(classifyTarget.cost_center_id) || text(defaultCenter?.id)}><option value="">Automático pela filial</option>{activeCenters.map(c => <option key={text(c.id)} value={text(c.id)}>{text(c.code)} · {text(c.name)}{text(c.branch) ? ` · ${text(c.branch)}` : ' · Corporativo'}</option>)}</select></label></div><div className="recv2-cash-note"><b>Conta analítica escolhida explicitamente</b><span>A categoria sugere uma conta padrão, mas a seleção final vem do Plano de Contas cadastrado.</span></div><footer><button type="button" onClick={() => setClassifyTarget(null)}>Cancelar</button><button className="recv2-primary" disabled={saving}>{saving ? 'Salvando...' : 'Atualizar classificação'}</button></footer></form></section></div>}
 
-    {selected && <div className="recv2-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !settling) setSelected(null); }}><section className="recv2-modal settle"><header><div><span>RECEBIMENTO</span><h3>{String(selected.customer || 'Cliente')}</h3><p>{String(selected.description || '')} · saldo {money(selected.remaining)}</p></div><button type="button" onClick={() => setSelected(null)}>×</button></header><div className="recv2-form-grid"><label>Valor recebido<input type="number" min="0.01" max={Number(selected.remaining || 0)} step="0.01" value={settleAmount} onChange={e => setSettleAmount(Number(e.target.value))} /></label><label>Data<input type="date" value={settleDate} onChange={e => setSettleDate(e.target.value)} /></label><label>Forma<select value={method} onChange={e => setMethod(e.target.value)}>{methods.map(m => <option key={String(m.code)} value={String(m.code)}>{String(m.name || methodLabel(m.code))}</option>)}</select></label><div className="recv2-fixed-destination"><span>DESTINO</span><b>Caixa Interno</b><small>{String(internalCash?.name || 'Caixa Interno')} · fora do fechamento do PDV</small></div><label className="wide">Observação<input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Comprovante, observação, referência..." /></label></div><footer><button type="button" onClick={() => setSelected(null)}>Cancelar</button><button className="recv2-primary" disabled={settling || settleAmount <= 0} onClick={() => void settle()}>{settling ? 'Registrando...' : settleAmount + 0.001 >= Number(selected.remaining || 0) ? 'Quitar título' : 'Registrar parcial'}</button></footer></section></div>}
+    {selected && <div className="recv2-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !settling) setSelected(null); }}><section className="recv2-modal settle"><header><div><span>RECEBIMENTO</span><h3>{String(selected.customer || 'Cliente')}</h3><p>{String(selected.description || '')} · saldo {money(selected.remaining)}</p></div><button type="button" onClick={() => setSelected(null)}>×</button></header>{late && <div className="recv2-late"><p><b>{String(late.days_late)} dia(s) de atraso.</b> {late.late_fee_percent || late.late_interest_percent ? <>Regras desta venda: multa de {percent(late.late_fee_percent)}% e juros de {percent(late.late_interest_percent)}% ao mês{Number(late.late_grace_days) > 0 ? `, com ${String(late.late_grace_days)} dia(s) de carência` : ''}.{late.fee_already_charged === true && ' A multa já foi cobrada em um recebimento anterior.'}</> : 'Esta venda não tem multa nem juros definidos. Se quiser cobrar, informe os valores.'}</p><label>Multa (R$)<input type="number" min="0" step="0.01" value={lateFee} onChange={e => changeCharges(Math.max(Number(e.target.value), 0), lateInterest)} /></label><label>Juros (R$)<input type="number" min="0" step="0.01" value={lateInterest} onChange={e => changeCharges(lateFee, Math.max(Number(e.target.value), 0))} /></label><div><span>Total para quitar</span><b>{money(settleTotal)}</b></div>{lateFee + lateInterest > 0 && <button type="button" onClick={() => changeCharges(0, 0)}>Dispensar multa e juros</button>}</div>}<div className="recv2-form-grid"><label>Valor recebido<input type="number" min="0.01" max={settleTotal} step="0.01" value={settleAmount} onChange={e => setSettleAmount(Number(e.target.value))} /></label><label>Data<input type="date" value={settleDate} max={today()} onChange={e => { setSettleDate(e.target.value); setSettleError(''); void loadLate(selected, e.target.value); }} /></label><label>Forma<select value={method} onChange={e => setMethod(e.target.value)}>{methods.map(m => <option key={String(m.code)} value={String(m.code)}>{String(m.name || methodLabel(m.code))}</option>)}</select></label><div className="recv2-fixed-destination"><span>DESTINO</span><b>Caixa Interno</b><small>{String(internalCash?.name || 'Caixa Interno')} · fora do fechamento do PDV</small></div><label className="wide">Observação<input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Comprovante, observação, referência..." /></label></div>{settleError && <p className="recv2-settle-error" role="alert">{settleError}</p>}<footer><button type="button" onClick={() => setSelected(null)}>Cancelar</button><button className="recv2-primary" disabled={settling || lateLoading || settleAmount <= lateFee + lateInterest || settleAmount > settleTotal + 0.001 || !settleDate} onClick={() => void settle()}>{settling ? 'Registrando...' : lateLoading ? 'Calculando...' : settleAmount + 0.001 >= settleTotal ? 'Quitar título' : 'Registrar parcial'}</button></footer></section></div>}
 
     {detail && <div className="recv2-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setDetail(null); }}><section className="recv2-modal detail"><header><div><span>DETALHES</span><h3>{String(detailTitle.customer || 'Cliente')}</h3><p>{docLabel(detailTitle.document_type)} · {String(detailTitle.description || '')}</p></div><button type="button" onClick={() => setDetail(null)}>×</button></header><div className="recv2-detail-kpis"><div><span>Valor</span><b>{money(detailTitle.amount)}</b></div><div><span>Saldo</span><b>{money(detailTitle.remaining)}</b></div><div><span>Vencimento</span><b>{date(detailTitle.due_date)}</b></div><div><span>Status</span><b>{statusLabel(detailTitle.status)}</b></div></div><div className="recv2-detail-info"><div><span>Emissão</span><b>{date(detailTitle.issued_at)}</b></div><div><span>Origem</span><b>{String(detailTitle.origin) === 'manual_receivable' ? 'Lançamento manual' : 'Venda a prazo'}</b></div><div><span>Referência</span><b>{String(detailTitle.reference || '—')}</b></div><div><span>Quitação</span><b>{dateTime(detailTitle.paid_at)}</b></div></div><section className="recv2-receipts"><h4>Histórico de recebimentos</h4>{detailReceipts.length === 0 ? <p>Nenhum recebimento registrado.</p> : detailReceipts.map((r, i) => <article key={String(r.id || i)}><div><b>{money(r.amount)}</b><span>{methodLabel(r.payment_method)} · {String(r.account || 'Caixa Interno')}</span></div><div><b>{String(r.status) === 'reversed' ? 'Estornado' : 'Recebido'}</b><span>{dateTime(String(r.status) === 'reversed' ? r.reversed_at : r.settled_at)}</span></div></article>)}</section></section></div>}
 

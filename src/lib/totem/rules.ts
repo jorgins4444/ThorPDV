@@ -5,7 +5,7 @@ export type TotemProduct = {
   category: string | null; image_url: string | null; image_version: string | null; barcodes: string[]; price: number; stock: number;
 };
 export type CartLine = { product_id: string; name: string; sku: string; unit: string; quantity: number; price: number; discount: number };
-export type TotemPayment = { method: string; label: string; amount: number; brand?: string; acquirer?: string; installments?: number };
+export type TotemPayment = { method: string; label: string; amount: number; brand?: string; acquirer?: string; installments?: number; interest?: number };
 export type QueuedSale = {
   id: string; staffId: string; createdAt: string; offline: boolean;
   status: 'pending' | 'rejected' | 'sent';

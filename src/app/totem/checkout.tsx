@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { PaymentGlyph } from '../dashboard/[...slug]/sale-icons';
 import type { SaleCustomer } from '../dashboard/[...slug]/sale-customer';
+import { cardInterest } from '@/lib/payment-fees';
 import { methodBlocked, money, num, round2, type TotemPayment } from '@/lib/totem/rules';
 import { NumberPad, padDigits, padNumber, padText } from './number-pad';
 import type { TotemOptions } from './use-totem';
@@ -41,6 +42,9 @@ export function Checkout({ total, options, online, selfOrder, suggested, custome
   const remaining = round2(Math.max(total - payments.reduce((s, p) => s + p.amount, 0), 0));
   const value = padNumber('money', digits);
   const isCard = method === 'debit_card' || method === 'credit_card';
+  const interestOn = (amount: number) => options.card_interest_to_customer && method === 'credit_card'
+    ? cardInterest(amount, options.credit_installments.find(i => num(i.installments) === installments)?.interest_percent) : 0;
+  const draftInterest = interestOn(Math.min(value, remaining));
   const term = terms.find(t => str(t.id) === termId);
   const preview = method === 'cash' && !term ? round2(Math.max(value - remaining, 0)) : 0;
   const name = (code: string) => str(methods.find(m => str(m.code) === code)?.name) || code;
@@ -58,7 +62,8 @@ export function Checkout({ total, options, online, selfOrder, suggested, custome
     if (isCard && !acquirer) return setNote('Escolha a credenciadora do cartão.');
     if (method === 'credit_card' && !plans.includes(installments)) return setNote('Escolha as parcelas do cartão.');
     const amount = round2(Math.min(value, remaining));
-    setPayments(list => [...list, { method, label: name(method), amount, ...(isCard ? { brand, acquirer, installments: method === 'credit_card' ? installments : 1 } : {}) }]);
+    const interest = interestOn(amount);
+    setPayments(list => [...list, { method, label: name(method), amount, ...(interest > 0 ? { interest } : {}), ...(isCard ? { brand, acquirer, installments: method === 'credit_card' ? installments : 1 } : {}) }]);
     if (method === 'cash') setChange(preview);
     suggest(round2(remaining - amount));
   }
@@ -91,6 +96,7 @@ export function Checkout({ total, options, online, selfOrder, suggested, custome
           <label>Credenciadora<select value={acquirer} onChange={e => setAcquirer(e.target.value)}><option value="">Escolha</option>{acquirers.map(a => <option key={str(a.cnpj)} value={str(a.cnpj)}>{str(a.name)}</option>)}</select></label>
           {method === 'credit_card' && <label>Parcelas<select value={installments} onChange={e => setInstallments(num(e.target.value))}>{plans.map(n => <option key={n} value={n}>{n}x</option>)}</select></label>}
         </div>}
+        {draftInterest > 0 && !term && !paid && <p className={styles.hint}>Passe <b>{money(round2(Math.min(value, remaining) + draftInterest))}</b> na maquininha em {installments}x (juros de {money(draftInterest)}).</p>}
         {(isCard || method === 'pix') && !term && !paid && <p className={styles.hint}>Confirme o pagamento {isCard ? 'na maquininha' : 'do PIX na conta da loja'} antes de adicionar.</p>}
         {term && !paid && <div className={styles.cardOpts}>
           <label>Parcelas<select value={termCount} onChange={e => setTermCount(num(e.target.value))}>{Array.from({ length: Math.max(num(term.installments), 1) }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}x</option>)}</select></label>
@@ -104,7 +110,7 @@ export function Checkout({ total, options, online, selfOrder, suggested, custome
           <NumberPad key={padKey} fresh mode="money" digits={digits} onChange={setDigits} onEnter={add} />
           <button type="button" className={styles.soft} onClick={add} disabled={saving}>Adicionar pagamento</button>
         </> : paid && <div className={styles.paidBox}><b>Valor coberto</b>{change > 0 && <span>Troco <strong>{money(change)}</strong></span>}</div>}
-        {payments.length > 0 && <ul className={styles.paidList}>{payments.map((p, i) => <li key={i}><span>{p.label}{p.installments && p.installments > 1 ? ` ${p.installments}x` : ''}</span><b>{money(p.amount)}</b><button type="button" onClick={() => remove(i)} disabled={saving} aria-label={`Remover ${p.label}`}>×</button></li>)}</ul>}
+        {payments.length > 0 && <ul className={styles.paidList}>{payments.map((p, i) => <li key={i}><span>{p.label}{p.installments && p.installments > 1 ? ` ${p.installments}x` : ''}{p.interest ? ` + ${money(p.interest)} de juros` : ''}</span><b>{money(p.amount)}</b><button type="button" onClick={() => remove(i)} disabled={saving} aria-label={`Remover ${p.label}`}>×</button></li>)}</ul>}
         {remaining > 0.009 && payments.length > 0 && <p className={styles.left}>Falta <b>{money(remaining)}</b></p>}
         {(note || error) && <p className={styles.bad} role="alert">{note || error}</p>}
         <button type="button" className={styles.go} onClick={confirm} disabled={!canConfirm}>{saving ? 'Gravando...' : 'Concluir venda'}</button>
