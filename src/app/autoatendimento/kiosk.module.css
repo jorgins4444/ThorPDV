@@ -80,6 +80,13 @@
 .three .plastic img { width: calc(var(--u) * 3.6); }
 .wayRow .cash { border-color: var(--k); color: var(--k-deep); }
 .wayRow .kind { height: calc(var(--u) * 3.2); min-height: 48px; font-size: max(16px, calc(var(--u) * 1.4)); }
+.wayRow .duo { grid-column: 1 / -1; order: 2; height: calc(var(--u) * 3.2); min-height: 48px; font-size: max(16px, calc(var(--u) * 1.4)); }
+.half { display: grid; gap: 10px; }
+.half p { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 18px; color: var(--mute); }
+.half p b { font-size: 26px; color: var(--k-deep); white-space: nowrap; }
+.half div { display: flex; flex-wrap: wrap; gap: 10px; }
+.kiosk .half button { flex: 1 1 120px; min-height: 54px; padding: 4px 10px; border: 2px solid var(--line); border-radius: 14px; background: #fff; color: var(--ink); font-size: 17px; font-weight: 700; }
+.kiosk .half .on { border-color: var(--k); background: var(--k-soft); }
 .kiosk .wayRow .on { background: var(--k-soft); box-shadow: 0 0 0 4px var(--k); border-color: #fff; }
 .kiosk .tell { padding: calc(var(--u) * .6) calc(var(--u) * 1) 0; color: #991b1b; font-size: max(15px, calc(var(--u) * 1.1)); font-weight: 600; line-height: 1.35; text-align: center; }
 .kiosk .end { display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 1.4); width: calc(100% - var(--u) * 1.8); height: calc(var(--u) * 5.5); min-height: 60px; margin: calc(var(--u) * .9); border: 0; border-radius: calc(var(--u) * 1.1); background: linear-gradient(180deg, var(--b1), var(--b2)); box-shadow: 0 3px 7px rgba(0, 80, 10, .3); color: #fff; font-size: max(19px, calc(var(--u) * 2.02)); font-weight: 700; }
@@ -148,7 +155,9 @@
 @media (max-width: 640px) { .shelves { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .shelf b { font-size: 18px; } .shelf i { font-size: 54px; } }
 @media print {
   .kiosk * { display: none !important; }
-  .kiosk, .kiosk > div { display: block !important; min-height: 100vh; position: static !important; background: #fff !important; color: #000 !important; }
-  .kiosk .slip, .kiosk .slip * { display: block !important; width: 100%; margin: 0; color: #000; text-align: center; font-size: 14pt; line-height: 1.4; }
-  .kiosk .slip strong { font-size: 60pt; line-height: 1.1; }
+  .kiosk, .kiosk > div { display: block !important; width: auto !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; position: static !important; background: #fff !important; color: #000 !important; }
+  .kiosk .slip, .kiosk .slip pre, .kiosk .slip strong { display: block !important; box-sizing: border-box; margin: 0; color: #000; font-family: "Courier New", Courier, monospace; font-weight: 700; }
+  .kiosk .slip { width: 80mm; }
+  .kiosk .slip pre { width: 44ch; padding: 0; border: 0; background: none; text-align: left; font-size: inherit; line-height: inherit; white-space: pre; }
+  .kiosk .slip strong { width: 72mm; font-weight: 700; text-align: center; }
 }

@@ -39,7 +39,7 @@ export function TotemApp() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discount, setDiscount] = useState(0);
   const [customer, setCustomer] = useState<SaleCustomer | null>(null);
-  const [order, setOrder] = useState<{ id: string; number: number; method: string } | null>(null);
+  const [order, setOrder] = useState<{ id: string; number: number; method: string; plan?: { method: string; amount: number }[] } | null>(null);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [notice, setNotice] = useState('');
@@ -197,7 +197,7 @@ export function TotemApp() {
       if (p && availableStock(p, queue) >= i.quantity) lines.push(line(p, i.quantity)); else missing.push(i.name);
     }
     if (!lines.length) { setNotice('Nenhum item deste pedido está disponível agora.'); return; }
-    setCart(lines); setDiscount(0); setOrder({ id: o.id, number: o.number, method: o.payment_method });
+    setCart(lines); setDiscount(0); setOrder({ id: o.id, number: o.number, method: o.payment_method, plan: o.payments ?? undefined });
     setCustomer(o.consumer_document ? { id: '', name: '', document: o.consumer_document } : null);
     setSheet(null); setCartOpen(true);
     const now = subtotalOf(lines);
@@ -286,7 +286,7 @@ export function TotemApp() {
     {cart.length > 0 && !cartOpen && <button type="button" className={styles.peek} onClick={() => setCartOpen(true)}><span>{count} {count === 1 ? 'item' : 'itens'}</span><b>{money(total)}</b><span>Ver venda</span></button>}
     {notice && <div className={styles.toastBox} role="status">{notice}</div>}
 
-    {sheet?.kind === 'pay' && <Checkout total={total} options={snapshot.options} online={connected} selfOrder={!!order} suggested={order?.method} customer={customer} saving={saving} error={payError} onClose={() => { setSheet(null); setPayError(''); }} onCustomer={openCustomer} onConfirm={r => void confirm(r)} />}
+    {sheet?.kind === 'pay' && <Checkout total={total} options={snapshot.options} online={connected} selfOrder={!!order} suggested={order?.method} plan={order?.plan} customer={customer} saving={saving} error={payError} onClose={() => { setSheet(null); setPayError(''); }} onCustomer={openCustomer} onConfirm={r => void confirm(r)} />}
     {sheet?.kind === 'qty' && lineAt && <PadSheet title={lineAt.name} mode={products.find(p => p.id === lineAt.product_id)?.fractional ? 'weight' : 'qty'} start={lineAt.quantity} suffix={lineAt.unit} onClose={() => setSheet(null)} onSave={v => { setQuantity(sheet.index, v); setSheet(null); }} />}
     {sheet?.kind === 'lineDiscount' && lineAt && <DiscountSheet title={`Desconto em ${lineAt.name}`} base={round2(lineAt.quantity * lineAt.price)} current={lineAt.discount} onClose={() => setSheet(null)} onSave={v => { const next = cart.map((l, i) => i === sheet.index ? { ...l, discount: v } : l); setCart(next); setDiscount(d => Math.min(d, subtotalOf(next))); setSheet(null); }} />}
     {sheet?.kind === 'discount' && <DiscountSheet title="Desconto na venda" base={subtotal} current={discount} onClose={() => setSheet(null)} onSave={v => { setDiscount(v); setSheet(null); }} />}
