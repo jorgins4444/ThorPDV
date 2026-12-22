@@ -3,26 +3,30 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SaleIcon } from '../dashboard/[...slug]/sale-icons';
-import { DocumentPad, photoOf } from '../totem/number-pad';
+import { DocumentPad, NumberPad, photoOf } from '../totem/number-pad';
 import { api, kvDelete, kvGet, kvSet, newId, registerTotemWorker } from '@/lib/totem/store';
 import { fmtDocument } from '@/lib/br-document';
 import { filterProducts, findByCode, money, plain, num, round2, SELF_SERVICE_METHODS, type TotemProduct } from '@/lib/totem/rules';
+import { buildShelves, imagePath, KIOSK_VERSION, type Shelf, type TotemCategory } from '@/lib/totem/self-service';
 import styles from '../totem/totem.module.css';
 import { ART } from './art';
 import own from './kiosk.module.css';
 
-type Settings = { title: string; welcome: string; finish_message: string; ask_name: boolean; ask_document: boolean; idle_seconds: number };
-type Store = { products: TotemProduct[]; methods: { code: string; name: string }[]; settings: Settings; kiosk: string };
+type Settings = { title: string; welcome: string; finish_message: string; ask_name: boolean; ask_document: boolean; idle_seconds: number; theme: string; show_logo: boolean; logo_id: string | null; show_categories: boolean; show_promotions: boolean; print_ticket: boolean; allow_anonymous: boolean };
+type Store = { products: TotemProduct[]; methods: { code: string; name: string }[]; settings: Settings; kiosk: string; categories?: TotemCategory[]; hasPin?: boolean };
 type View = 'main' | 'products' | 'confirm' | 'leave' | 'done';
 type Hit = { product?: TotemProduct; text: string; at: number };
-type State = 'loading' | 'activate' | 'closed' | 'offline' | 'ready';
+type State = 'loading' | 'activate' | 'closed' | 'blocked' | 'offline' | 'ready';
 const SAVED = 'kiosk';
 const REFRESH = 60_000;
 const HIT_MS = 4000;
 const TAGLINE = 'Tecnologia a serviço de você!';
 /** Leitor de código de barras digita como teclado, muito mais rápido que uma pessoa. */
 const SCAN_GAP_MS = 120;
-const DEFAULTS: Settings = { title: '', welcome: 'Toque para começar seu pedido', finish_message: 'Leve este número ao caixa para pagar e retirar.', ask_name: true, ask_document: true, idle_seconds: 90 };
+/** Segurar o logo por este tempo abre o menu de serviço, protegido por senha. */
+const HOLD_MS = 2500;
+const ALL = '*';
+const DEFAULTS: Settings = { title: '', welcome: 'Toque para começar seu pedido', finish_message: 'Leve este número ao caixa para pagar e retirar.', ask_name: true, ask_document: true, idle_seconds: 90, theme: 'verde', show_logo: true, logo_id: null, show_categories: true, show_promotions: true, print_ticket: false, allow_anonymous: true };
 /** Mostrado por trás do pedido de código, antes de o aparelho ser ativado. */
 const DEMO: Store = { products: [], methods: [{ code: 'pix', name: 'PIX' }, { code: 'credit_card', name: 'Cartão' }], settings: { ...DEFAULTS, title: 'Sua loja' }, kiosk: '' };
 const ORDER_ERRORS: Record<string, string> = {
@@ -30,6 +34,7 @@ const ORDER_ERRORS: Record<string, string> = {
   server_unavailable: 'O sistema não respondeu. Seu pedido continua aqui: tente de novo em instantes ou vá ao caixa.',
   payment_method_not_allowed: 'Esta forma de pagamento não está disponível. Escolha outra.',
   invalid_consumer_document: 'Confira o CPF informado.',
+  consumer_document_required: 'Informe o CPF para concluir o pedido.',
   too_many_orders: 'Muitos pedidos seguidos neste totem. Aguarde um pouco ou vá ao caixa.',
 };
 
@@ -50,6 +55,9 @@ export function KioskApp({ version = '' }: { version?: string }) {
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState<{ number: number; total: number } | null>(null);
   const [warn, setWarn] = useState(false);
+  const [service, setService] = useState(false);
+  const hold = useRef(0);
+  const orders = useRef<{ reiniciar?: string; atualizar?: string } | null>(null);
   const requestId = useRef('');
   const has = useRef(false);
   const stale = useRef(false);
@@ -59,9 +67,17 @@ export function KioskApp({ version = '' }: { version?: string }) {
   const load = useCallback(async () => {
     const products: TotemProduct[] = []; let after = ''; let head: Record<string, unknown> | null = null;
     for (let page = 0; page < 100; page++) {
-      const r = await api(`/api/autoatendimento/catalogo${after ? `?depois=${after}` : ''}`);
+      const r = await api(`/api/autoatendimento/catalogo${after ? `?depois=${after}` : `?v=${KIOSK_VERSION}`}`);
+      if (!after && r.comandos) {
+        // Vale só o comando dado depois que esta página abriu.
+        const sent = r.comandos as { reiniciar?: string; atualizar?: string }; const known = orders.current;
+        orders.current = sent;
+        if (known && known.reiniciar !== sent.reiniciar) { window.location.reload(); return; }
+        if (known && known.atualizar !== sent.atualizar) stale.current = true;
+      }
       if (!r.ok) {
         if (r.error === 'kiosk_not_found') { has.current = false; setStore(null); void kvDelete(SAVED).catch(() => {}); setState('activate'); }
+        else if (r.error === 'kiosk_blocked') setState('blocked');
         else if (r.error === 'module_disabled' || r.error === 'migration_missing') setState('closed');
         else if (!has.current) setState('offline');
         return;
@@ -75,8 +91,9 @@ export function KioskApp({ version = '' }: { version?: string }) {
       products: products.filter(p => p.price > 0).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
       methods: ((head?.methods as Store['methods']) ?? []).filter(m => SELF_SERVICE_METHODS.has(m.code)),
       settings: { ...DEFAULTS, ...((head?.settings as Partial<Settings>) ?? {}) }, kiosk: String(head?.kiosk ?? ''),
+      categories: (head?.categories as TotemCategory[]) ?? [], hasPin: head?.has_pin === true,
     };
-    stale.current = Boolean(version && head?.versao && head.versao !== version);
+    stale.current ||= Boolean(version && head?.versao && head.versao !== version);
     has.current = true; setStore(next); setState('ready');
     void kvSet(SAVED, next).catch(() => {});
   }, [version]);
@@ -95,18 +112,22 @@ export function KioskApp({ version = '' }: { version?: string }) {
   }, [load]);
 
   const reset = useCallback(() => {
-    setView('main'); setHit(null); setCardOpen(false); setCart({}); setCategory(''); setSearch(''); setName(''); setDocumentDigits(''); setAskDoc(false); setMethod(''); setError(''); setDone(null); setWarn(false); requestId.current = '';
+    setView('main'); setHit(null); setCardOpen(false); setCart({}); setCategory(''); setSearch(''); setName(''); setDocumentDigits(''); setAskDoc(false); setMethod(''); setError(''); setDone(null); setWarn(false); setService(false); requestId.current = '';
   }, []);
 
   const products = useMemo(() => store?.products ?? [], [store]);
-  const categories = useMemo(() => [...new Set(products.map(p => p.category ?? 'Outros'))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [products]);
-  const found = useMemo(() => filterProducts(products, search, category), [products, search, category]);
+  const promotions = store?.settings.show_promotions ?? true;
+  const shelves = useMemo(() => buildShelves(products, store?.categories ?? [], promotions), [products, store, promotions]);
+  const shelf = shelves.find(s => s.id === category);
+  // Pesquisando, procura em tudo, em qualquer categoria.
+  const found = useMemo(() => filterProducts(search || !shelf ? products : shelf.products, search, ''), [products, shelf, search]);
+  const showShelves = !search && category !== ALL && !shelf;
   const lines = products.filter(p => cart[p.id] > 0).map(p => ({ p, quantity: cart[p.id] }));
   const total = round2(lines.reduce((s, l) => s + round2(l.quantity * l.p.price), 0));
   const count = lines.reduce((s, l) => s + l.quantity, 0);
 
   // Sem toque por um tempo, apaga o pedido e os dados do cliente: o próximo não vê nada do anterior.
-  const inUse = view !== 'main' || count > 0 || Boolean(method) || cardOpen;
+  const inUse = service || view !== 'main' || count > 0 || Boolean(method) || cardOpen;
   const idleFor = (store?.settings.idle_seconds ?? 90) * 1000;
   // O totem fica aberto o dia todo: quando sai versão nova, recarrega assim que ninguém está usando.
   useEffect(() => { if (store && !inUse && !sending && stale.current) window.location.reload(); }, [store, inUse, sending]);
@@ -135,7 +156,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
   }
   useEffect(() => { onScan.current = scanned; });
 
-  const listening = state === 'ready' && !sending && !askDoc && !warn && (view === 'main' || view === 'products');
+  const listening = state === 'ready' && !sending && !askDoc && !warn && !service && (view === 'main' || view === 'products');
   useEffect(() => {
     if (!listening) return;
     typed.current = { text: '', at: 0 };
@@ -180,7 +201,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
     const r = await api('/api/autoatendimento/pedido', { id: requestId.current, items: lines.map(l => ({ product_id: l.p.id, quantity: l.quantity })), payment_method: method, customer_name: name.trim(), consumer_document: documentDigits });
     setSending(false);
     if (r.ok) { setDone({ number: num(r.number), total: num(r.total) }); setView('done'); void load(); return; }
-    if (r.error === 'kiosk_not_found' || r.error === 'module_disabled') { reset(); void load(); return; }
+    if (r.error === 'kiosk_not_found' || r.error === 'module_disabled' || r.error === 'kiosk_blocked') { reset(); void load(); return; }
     if (!r.retry) requestId.current = '';
     if (r.error === 'insufficient_stock' || r.error === 'product_unavailable') {
       const id = String(r.product_id ?? ''); const left = Math.floor(num(r.available));
@@ -191,26 +212,31 @@ export function KioskApp({ version = '' }: { version?: string }) {
     setError(ORDER_ERRORS[String(r.error)] ?? 'Não foi possível enviar o pedido. Tente de novo ou vá ao caixa.');
   }
 
+  const printing = view === 'done' && Boolean(done) && Boolean(store?.settings.print_ticket);
+  useEffect(() => { if (printing) window.print(); }, [printing]);
+
   const root = `${styles.root} ${own.kiosk}`;
   const activating = state === 'activate';
   const shown = activating ? DEMO : store;
-  if (!shown || (state !== 'ready' && !activating)) return <main className={root} data-thor-feedback-ui="true"><div className={styles.center}>
+  if (!shown || (state !== 'ready' && !activating)) return <main className={root} data-theme={store?.settings.theme} data-thor-feedback-ui="true"><div className={styles.center}>
     <b className={styles.bolt}>ϟ</b>
-    <h1>{state === 'loading' ? 'Preparando...' : 'Autoatendimento fechado'}</h1>
+    <h1>{state === 'loading' ? 'Preparando...' : state === 'blocked' ? 'Totem em pausa' : 'Autoatendimento fechado'}</h1>
     {state !== 'loading' && <p>{state === 'offline' ? 'Sem conexão no momento. Por favor, faça seu pedido no caixa.' : 'Por favor, faça seu pedido no caixa.'}</p>}
   </div></main>;
 
   const { settings, methods } = shown;
-  if (view === 'done' && done) return <main className={root} data-thor-feedback-ui="true"><div className={styles.center} role="status">
+  if (view === 'done' && done) return <main className={root} data-theme={store?.settings.theme} data-thor-feedback-ui="true"><div className={styles.center} role="status">
     <p className={own.lead}>Seu pedido é o número</p><strong className={own.ticket}>{done.number}</strong>
     <p className={styles.bigSum}>{money(done.total)}</p>
     <h1>{settings.finish_message || DEFAULTS.finish_message}</h1>
+    {settings.print_ticket && <div className={own.slip}><b>{settings.title}</b><span>Pedido</span><strong>{done.number}</strong><span>{money(done.total)}</span><p>{settings.finish_message || DEFAULTS.finish_message}</p></div>}
     <button type="button" className={styles.go} onClick={reset}>Concluir</button>
   </div></main>;
 
   const accepts = (code: string) => methods.some(m => m.code === code);
   const cards = methods.filter(m => m.code === 'credit_card' || m.code === 'debit_card');
-  const horti = categories.find(c => /hort|frut|verdur|legum|feira/.test(plain(c)));
+  const horti = shelves.some(s => /hort|frut|verdur|legum|feira/.test(plain(s.name)));
+  const needDocument = !settings.allow_anonymous;
   const tagline = settings.welcome && settings.welcome !== DEFAULTS.welcome ? settings.welcome : TAGLINE;
   const pick = (code: string) => { setMethod(code); setCardOpen(false); setError(''); };
   const pickCard = () => { setError(''); if (cards.length === 1) setMethod(cards[0].code); else { setCardOpen(true); setMethod(''); } };
@@ -219,9 +245,9 @@ export function KioskApp({ version = '' }: { version?: string }) {
   const openProducts = (group: string) => { setCategory(group); setSearch(''); setError(''); setView('products'); };
   const stepper = (p: TotemProduct, q: number) => <div className={own.steps}><button type="button" onClick={() => change(p, -1)} aria-label={`Tirar um ${p.name}`}>−</button><b>{q}</b><button type="button" disabled={q >= Math.min(Math.floor(p.stock), 99)} onClick={() => change(p, 1)} aria-label={`Mais um ${p.name}`}>+</button></div>;
 
-  return <main className={root} data-thor-feedback-ui="true">
+  return <main className={root} data-theme={store?.settings.theme} data-thor-feedback-ui="true">
     <header className={own.top} inert={activating}>
-      <div className={own.ident}><img src={ART.logo} alt="" /><div><h1>{settings.title || shown.kiosk || 'Autoatendimento'}</h1><p>{tagline}</p></div></div>
+      <div className={own.ident} onPointerDown={() => { window.clearTimeout(hold.current); if (shown.hasPin) hold.current = window.setTimeout(() => setService(true), HOLD_MS); }} onPointerUp={() => window.clearTimeout(hold.current)} onPointerLeave={() => window.clearTimeout(hold.current)} onContextMenu={e => e.preventDefault()}>{settings.show_logo && <img src={settings.logo_id ? imagePath(settings.logo_id, true) : ART.logo} alt="" draggable={false} />}<div><h1>{settings.title || shown.kiosk || 'Autoatendimento'}</h1><p>{tagline}</p></div></div>
       <button type="button" className={own.home} disabled={sending} onClick={() => inUse ? setView('leave') : reset()}><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 1 12h3v9h6v-6h4v6h6v-9h3L19 8.4V4h-3v1.6Z" /></svg>Início</button>
     </header>
 
@@ -238,11 +264,11 @@ export function KioskApp({ version = '' }: { version?: string }) {
           </div>}</div>
           {!hit && <div className={own.art} />}
         </div>
-        <div className={own.horti}>
+        {settings.show_categories && <div className={own.horti}>
           <img src={ART.leaf} alt="" />
           <div><h3>{horti ? 'Hortifrute' : 'Produtos'}</h3><p>Selecione a categoria para ver os produtos</p></div>
-          <button type="button" className={own.catsBtn} onClick={() => openProducts(horti ?? '')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" aria-hidden="true"><path d="M8 4h16M8 12h16M8 20h16M0 4h4M0 12h4M0 20h4" /></svg>Categorias<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 3 8 9-8 9" /></svg></button>
-        </div>
+          <button type="button" className={own.catsBtn} onClick={() => openProducts('')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" aria-hidden="true"><path d="M8 4h16M8 12h16M8 20h16M0 4h4M0 12h4M0 20h4" /></svg>Categorias<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 3 8 9-8 9" /></svg></button>
+        </div>}
       </section>
 
       <div className={own.rightSide}>
@@ -262,25 +288,27 @@ export function KioskApp({ version = '' }: { version?: string }) {
           </div>}
           {!methods.length && <p className={own.tell}>Nenhuma forma de pagamento disponível. Por favor, vá ao caixa.</p>}
           {error && view === 'main' && <p className={own.tell} role="alert">{error}</p>}
-          <button type="button" className={own.end} disabled={!methods.length} onClick={finish}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#fff" /><path d="m6.5 12.5 3.8 3.8 7.4-8" fill="none" stroke="#06780d" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>Finalizar Pagamento</button>
+          <button type="button" className={own.end} disabled={!methods.length} onClick={finish}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#fff" /><path d="m6.5 12.5 3.8 3.8 7.4-8" fill="none" stroke="var(--b2)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>Finalizar Pagamento</button>
         </section>
       </div>
     </div>
 
     {activating && <div className={styles.veil}><section className={styles.panel} role="dialog" aria-modal="true" aria-label="Ativar este totem"><Activate onDone={() => { setState('loading'); void load(); }} /></section></div>}
     {view === 'products' && <section className={own.sheet} role="dialog" aria-modal="true" aria-label="Produtos">
-      <header><h2>{category || 'Todos os produtos'}</h2><button type="button" onClick={() => setView('main')}>Voltar</button></header>
+      <header><h2>{search ? 'Pesquisa' : shelf?.name ?? (category === ALL ? 'Todos os produtos' : 'Categorias')}</h2><button type="button" onClick={() => { if (search || shelf || category === ALL) { setSearch(''); setCategory(''); } else setView('main'); }}>Voltar</button></header>
       <div className={own.page}><section className={styles.shop} aria-label="Lista de produtos">
         <label className={styles.find}><SaleIcon.search size={24} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Procurar produto" aria-label="Procurar produto" autoComplete="off" />{search && <button type="button" onClick={() => setSearch('')} aria-label="Limpar pesquisa">×</button>}</label>
-        {categories.length > 1 && <nav className={styles.cats} aria-label="Categorias">{['', ...categories].map(c => <button key={c} type="button" className={category === c ? styles.on : ''} aria-pressed={category === c} onClick={() => setCategory(c)}>{c || 'Todos'}</button>)}</nav>}
-        <div className={styles.tiles}>{found.map(p => { const q = cart[p.id] ?? 0; const src = photoOf(p, true); return <div key={p.id} className={`${own.slot} ${q ? own.chosen : ''}`}>
+        {showShelves ? <div className={own.shelves}>
+          {shelves.map(s => <ShelfButton key={s.id} shelf={s} onOpen={() => setCategory(s.id)} />)}
+          {products.length > 0 && <button type="button" className={`${own.shelf} ${own.every}`} onClick={() => setCategory(ALL)}><b>Ver todos</b><small>{products.length} {products.length === 1 ? 'produto' : 'produtos'}</small></button>}
+        </div> : <div className={styles.tiles}>{found.map(p => { const q = cart[p.id] ?? 0; const src = photoOf(p, true); return <div key={p.id} className={`${own.slot} ${q ? own.chosen : ''}`}>
           <button type="button" className={styles.tile} disabled={p.stock < 1 || q >= Math.min(Math.floor(p.stock), 99)} onClick={() => change(p, 1)} aria-label={`Adicionar ${p.name}, ${money(p.price)}`}>
             <span className={styles.photo}>{src ? <img src={src} alt="" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; }} /> : null}<SaleIcon.box size={34} /></span>
             <b>{p.name}</b><strong>{money(p.price)}</strong>{p.stock < 1 && <em>Esgotado</em>}
           </button>
           {q > 0 && stepper(p, q)}
-        </div>; })}</div>
-        {!found.length && <p className={styles.none}>{products.length ? 'Nenhum produto encontrado.' : 'Nenhum produto disponível no momento.'}</p>}
+        </div>; })}</div>}
+        {(showShelves ? !shelves.length : !found.length) && <p className={styles.none}>{products.length ? 'Nenhum produto encontrado.' : 'Nenhum produto disponível no momento.'}</p>}
       </section></div>
       <footer className={own.foot}><p><span>{count} {count === 1 ? 'item' : 'itens'}</span><b>{money(total)}</b></p><button type="button" className={styles.go} onClick={() => setView('main')}>Ver carrinho</button></footer>
     </section>}
@@ -289,15 +317,49 @@ export function KioskApp({ version = '' }: { version?: string }) {
       <header><h2>Confirmar pedido</h2><button type="button" disabled={sending} onClick={() => { setError(''); setView('main'); }} aria-label="Fechar">×</button></header>
       <p className={own.recap}><span>{count} {count === 1 ? 'item' : 'itens'} • {methods.find(m => m.code === method)?.name}</span><b>{money(total)}</b></p>
       {settings.ask_name && <label className={own.name}>Seu nome (opcional)<input value={name} maxLength={60} onChange={e => setName(e.target.value)} autoComplete="off" /></label>}
-      {settings.ask_document && <div className={own.doc}><span>CPF na nota (opcional)<b>{documentDigits ? fmtDocument(documentDigits) : 'Não informado'}</b></span><button type="button" className={styles.soft} onClick={() => documentDigits ? setDocumentDigits('') : setAskDoc(true)}>{documentDigits ? 'Remover' : 'Informar'}</button></div>}
+      {(settings.ask_document || needDocument) && <div className={own.doc}><span>CPF na nota ({needDocument ? 'obrigatório' : 'opcional'})<b>{documentDigits ? fmtDocument(documentDigits) : 'Não informado'}</b></span><button type="button" className={styles.soft} onClick={() => documentDigits ? setDocumentDigits('') : setAskDoc(true)}>{documentDigits ? 'Remover' : 'Informar'}</button></div>}
       <p className={styles.hint}>Você recebe um número e paga no caixa.</p>
       {error && <p className={styles.bad} role="alert">{error}</p>}
-      <button type="button" className={styles.go} disabled={sending} onClick={() => void send()}>{sending ? 'Enviando...' : 'Confirmar'}</button>
+      <button type="button" className={styles.go} disabled={sending || (needDocument && !documentDigits)} onClick={() => void send()}>{sending ? 'Enviando...' : 'Confirmar'}</button>
     </section></div>}
     {view === 'leave' && <div className={styles.veil} role="presentation"><section className={styles.panel} role="alertdialog" aria-modal="true" aria-label="Voltar ao início?"><h2>Voltar ao início?</h2><p className={styles.hint}>Seu carrinho será esvaziado.</p><div className={styles.rowBtns}><button type="button" className={styles.soft} onClick={() => setView('main')}>Continuar comprando</button><button type="button" className={styles.danger} onClick={reset}>Esvaziar e voltar</button></div></section></div>}
     {askDoc && <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="CPF na nota"><header><h2>CPF na nota</h2><button type="button" onClick={() => setAskDoc(false)} aria-label="Fechar">×</button></header><DocumentPad label="Confirmar" onDone={d => { setDocumentDigits(d); setAskDoc(false); }} /></section></div>}
+    {service && <Service onClose={() => setService(false)} />}
     {warn && <div className={styles.veil} role="presentation"><section className={styles.panel} role="alertdialog" aria-modal="true" aria-label="Ainda está aí?"><h2>Ainda está aí?</h2><p className={styles.hint}>Seu pedido será apagado em alguns segundos.</p><button type="button" className={styles.go} onClick={() => setWarn(false)}>Continuar meu pedido</button></section></div>}
   </main>;
+}
+
+/** Foto da categoria; sem ela, a de um produto de dentro; sem nenhuma, o desenho. */
+function ShelfButton({ shelf, onOpen }: { shelf: Shelf<TotemProduct>; onOpen: () => void }) {
+  const src = shelf.image_id ? imagePath(shelf.image_id, true) : shelf.products.map(p => photoOf(p, true)).find(Boolean) ?? '';
+  return <button type="button" className={own.shelf} data-tone={shelf.color} onClick={onOpen}>
+    <span><i aria-hidden="true">{shelf.icon}</i>{src && <img src={src} alt="" onError={e => { e.currentTarget.style.display = 'none'; }} />}</span>
+    <b>{shelf.name}</b><small>{shelf.products.length} {shelf.products.length === 1 ? 'produto' : 'produtos'}</small>
+  </button>;
+}
+
+/** Menu do lojista no próprio aparelho. */
+function Service({ onClose }: { onClose: () => void }) {
+  const [pin, setPin] = useState('');
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function check() {
+    if (busy || pin.length < 4) return;
+    setBusy(true); setError('');
+    const r = await api('/api/autoatendimento/desbloquear', { senha: pin });
+    setBusy(false); setPin('');
+    if (r.ok) setOpen(true);
+    else setError(r.error === 'invalid_pin' ? 'Senha errada.' : r.error === 'pin_locked' ? 'Muitas tentativas. Aguarde cinco minutos.' : 'Não foi possível conferir a senha. Verifique a conexão.');
+  }
+  const full = () => { const go = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); void go.catch(() => {}); onClose(); };
+  return <div className={styles.veil} role="presentation"><section className={styles.panel} role="dialog" aria-modal="true" aria-label="Menu de serviço">
+    <header><h2>Menu de serviço</h2><button type="button" onClick={onClose} aria-label="Fechar">×</button></header>
+    {open ? <><button type="button" className={styles.go} onClick={full}>Entrar ou sair da tela cheia</button><button type="button" className={styles.soft} onClick={() => window.location.reload()}>Recarregar o totem</button></>
+      : <><p className={own.pin} aria-label="Senha digitada">{'•'.repeat(pin.length) || 'Digite a senha'}</p>{error && <p className={styles.bad} role="alert">{error}</p>}
+        <NumberPad mode="doc" digits={pin} onChange={d => setPin(d.slice(0, 8))} onEnter={() => void check()} />
+        <button type="button" className={styles.go} disabled={busy || pin.length < 4} onClick={() => void check()}>{busy ? 'Conferindo...' : 'Entrar'}</button></>}
+  </section></div>;
 }
 
 function Activate({ onDone }: { onDone: () => void }) {
