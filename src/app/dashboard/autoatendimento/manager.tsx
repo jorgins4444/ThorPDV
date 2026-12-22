@@ -1,11 +1,12 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- desenhos do modelo e fotos do cadastro */
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ART } from '../../autoatendimento/art';
 import { imagePath, KIOSK_THEMES, KIOSK_VERSION } from '@/lib/totem/self-service';
 import { CashConference } from '../[...slug]/cash-conference';
-import { selfServiceCash, selfServiceGet, selfServiceKioskCommand, selfServiceKioskSave, selfServiceSettingsSave } from './actions';
+import { selfServiceCash, selfServiceGet, selfServiceKioskCommand, selfServiceKioskFiscal, selfServiceKioskSave, selfServiceSettingsSave } from './actions';
 import { CashPage } from './cash';
 import { CategoriesPage, CategoriesPanel } from './categories';
 import { Mark } from './marks';
@@ -114,7 +115,8 @@ export function Manager() {
   const kioskPanel = ready && <KioskPanel kiosk={kiosk} kiosks={data.kiosks} busy={busy} run={run} now={now} onPick={setPicked} onCopy={copy} onCode={kioskCode} />;
   const access = <AccessPanel kiosk={kiosk} device={device} busy={busy} onCopy={copy} onSave={saveHere} />;
   const old_ = Boolean(data && !data.manager);
-  const shut = data?.direct ? (tills ?? []).filter(k => k.active && !k.ready) : [];
+  const shut = data?.direct ? (tills ?? []).filter(k => k.active && !(k.cash_ready ?? k.ready)) : [];
+  const noSeries = (tills ?? []).filter(k => k.active && k.fiscal && !k.series);
 
   return <><div className={css.shell} data-own-style="content" data-thor-feedback-ui="true">
     <div className={css.body}>
@@ -126,6 +128,7 @@ export function Manager() {
 
       {old_ && <p className={css.warn} role="alert">Para usar as categorias, os temas, o bloqueio e os relatórios, aplique no banco a migração <b>20261230100000_self_service_manager.sql</b>.</p>}
       {shut.length > 0 && page !== 'caixa' && <p className={css.warn} role="alert">Caixa fechado em <b>{shut.map(k => k.name).join(', ')}</b>: {shut.length === 1 ? 'este totem não vende' : 'estes totens não vendem'} até você abrir.<button type="button" className={css.blue} onClick={() => go('caixa')}>Abrir caixa</button></p>}
+      {noSeries.length > 0 && <p className={css.warn} role="alert"><b>{noSeries.map(k => k.name).join(', ')}</b> vende com NFC-e, mas está sem série fiscal e parou de vender.<Link href="/dashboard/fiscal/caixas" prefetch={false} className={css.blue}>Escolher a série</Link></p>}
       {error && <p className={css.bad} role="alert">{error}</p>}
       {note && <p className={css.good} role="status">{note}</p>}
       {code && <div className={css.code} role="status"><span>Código de ativação de <b>{code.name}</b></span><strong>{code.code.slice(0, 4)}-{code.code.slice(4)}</strong><span>No aparelho, abra <b>{window.location.host}/autoatendimento</b> e digite este código, ou abra nele o link de ativação. Vale 30 minutos e para um aparelho só.</span><div className={css.ends}><button type="button" className={css.blue} disabled={busy} onClick={() => void saveHere({ name: code.name, activationCode: code.code })}><Mark name="save" size={18} />Gravar neste aparelho</button><button type="button" className={css.plain} onClick={() => copy(`${kioskAddress()}#codigo=${code.code}`, 'Link de ativação copiado. Abra no aparelho do totem.')}><Mark name="copy" size={18} />Copiar link de ativação</button><button type="button" className={css.plain} onClick={() => setCode(null)}>Fechar</button></div></div>}
@@ -152,7 +155,7 @@ export function Manager() {
           <p className={css.lead}><b>{data.product_count}</b> {data.product_count === 1 ? 'produto liberado' : 'produtos liberados'}. É a mesma marcação do cadastro de produtos.{data.blocked_count > 0 && ` ${data.blocked_count} marcado(s) não aparece(m) por precisar do operador: pesável, fracionado, com controle de idade ou grade.`}</p>
           <div className={old.page}><ProductPicker explain={explain} onChanged={reload} /></div></Panel>}
         {page === 'categorias' && <CategoriesPage key={category} start={category} data={data} run={run} busy={busy} onChanged={reload} />}
-        {page === 'pagamentos' && <PayPanel {...parts} full />}
+        {page === 'pagamentos' && <>{data.direct && <FiscalPanel rows={tills} busy={busy} run={run} onChanged={loadTills} />}<PayPanel {...parts} full /></>}
         {page === 'configuracoes' && <div className={css.split}><TextsPanel {...parts} /><div className={css.pile}><LookPanel {...parts} /><SafePanel {...parts} /></div></div>}
         {page === 'relatorios' && <ReportsPage orders={data.orders} direct={data.direct === true} run={run} busy={busy} />}
       </>}
@@ -266,8 +269,22 @@ function PayPanel({ data, form, set, save, busy, full = false }: Parts & { full?
       <Tick round checked={form.ask_document} onChange={v => set('ask_document', v)}>Oferecer CPF na nota</Tick>
       {data.manager && <Tick round checked={form.print_ticket} onChange={v => set('print_ticket', v)}>Imprimir comprovante (44 colunas)</Tick>}
       <button type="button" className={css.blue} disabled={busy} onClick={() => void save(['methods', 'ask_name', 'ask_document', 'print_ticket'], `Pagamentos salvos. ${SOON}`)}><Mark name="save" size={21} />Salvar Configurações</button></div>
-    {full && <p className={css.lead}>{data.direct ? <>O cliente escolhe uma forma, ou divide o valor em até três, e a venda entra na hora no caixa do totem. <b>O totem ainda não confere o pagamento:</b> a venda é gravada como paga com a forma que o cliente escolheu. Deixe a maquininha ou o QR do Pix ao lado e compare os valores ao fechar o caixa. Só deixe Dinheiro ativo se houver quem receba.</> : 'O cliente escolhe uma forma, ou divide o valor em até três, e paga no caixa com o número do pedido.'} Desconto, venda a prazo e crédito da loja não existem no autoatendimento. O comprovante de 44 colunas sai na impressora padrão do aparelho, em papel de 80 mm. Para sair sem a janela de impressão, abra o Chrome do totem com --kiosk-printing.</p>}
+    {full && <p className={css.lead}>{data.direct ? <>O cliente escolhe uma forma, ou divide o valor em até três, e a venda entra na hora no caixa do totem. <b>O totem ainda não confere o pagamento:</b> a venda é gravada como paga com a forma que o cliente escolheu. Deixe a maquininha ou o QR do Pix ao lado e compare os valores ao fechar o caixa. Só deixe Dinheiro ativo se houver quem receba.</> : 'O cliente escolhe uma forma, ou divide o valor em até três, e paga no caixa com o número do pedido.'} Desconto, venda a prazo e crédito da loja não existem no autoatendimento. Na venda com NFC-e, o totem imprime o DANFE no lugar do comprovante. O comprovante de 44 colunas sai na impressora padrão do aparelho, em papel de 80 mm. Para sair sem a janela de impressão, abra o Chrome do totem com --kiosk-printing.</p>}
   </div></Panel>;
+}
+
+/** Cada totem vende com NFC-e ou sem nota. A série vem de Fiscal > Caixas x Série. */
+function FiscalPanel({ rows, busy, run, onChanged }: { rows: KioskCash[] | null; busy: boolean; run: Run; onChanged: () => Promise<void> }) {
+  const list = (rows ?? []).filter(k => k.active);
+  const set = async (k: KioskCash, on: boolean) => { if (Boolean(k.fiscal) === on) return; const r = await run(() => selfServiceKioskFiscal(k.id, on), on ? `${k.name} agora vende com NFC-e. ${SOON}` : `${k.name} agora vende sem nota fiscal. ${SOON}`); if (r) await onChanged(); };
+  return <Panel mark="list" title="Venda fiscal ou não fiscal">
+    {!rows ? <p className={css.empty}>Carregando...</p> : list.some(k => k.fiscal === undefined) ? <p className={css.lead}>Para vender com NFC-e, aplique no banco a migração <b>20261231130000_self_service_fiscal.sql</b>.</p> : <>
+      {list.length ? <ul className={css.rows}>{list.map(k => <li key={k.id}><span><b>{k.name}</b></span><small>{k.code}{k.series ? ` · série ${k.series.padStart(3, '0')}` : ' · sem série fiscal'}</small>
+        {!k.series && <Link href="/dashboard/fiscal/caixas" prefetch={false} className={css.plain}>Escolher a série</Link>}
+        <button type="button" className={k.fiscal ? css.plain : css.blue} aria-pressed={!k.fiscal} disabled={busy} onClick={() => void set(k, false)}>Não fiscal</button>
+        <button type="button" className={k.fiscal ? css.blue : css.plain} aria-pressed={k.fiscal === true} disabled={busy || (!k.series && !k.fiscal)} onClick={() => void set(k, true)}>Fiscal (NFC-e)</button></li>)}</ul> : <p className={css.lead}>Crie um totem em <b>Totens</b> primeiro.</p>}
+      <p className={css.lead}>Para ligar a NFC-e, o totem precisa de uma série só dele em <b>Fiscal &gt; Caixas × Série Fiscal</b> e a empresa, do certificado A1. Se a SEFAZ não responder, a venda fica gravada e a nota aparece em <b>Caixa</b> para emitir de novo.</p></>}
+  </Panel>;
 }
 
 function SafePanel({ data, form, set, run, busy: working }: Parts) {

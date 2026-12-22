@@ -53,10 +53,10 @@ export function registerTotemWorker(scope: string) {
 
 export type ApiResult = { ok?: boolean; error?: string; retry?: boolean; [key: string]: unknown };
 /** Chamada às rotas do totem. Sem resposta em 20 s ou sem internet, devolve `offline`. */
-export async function api(path: string, body?: unknown): Promise<ApiResult> {
+export async function api(path: string, body?: unknown, timeout = 20000): Promise<ApiResult> {
   try {
     const response = await fetch(path, {
-      method: body === undefined ? 'GET' : 'POST', cache: 'no-store', signal: AbortSignal.timeout(20000),
+      method: body === undefined ? 'GET' : 'POST', cache: 'no-store', signal: AbortSignal.timeout(timeout),
       ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
     });
     const data = await response.json().catch(() => null) as ApiResult | null;

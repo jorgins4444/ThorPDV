@@ -6,7 +6,8 @@ export type Settings = { title: string; welcome: string; finish_message: string;
 export type Data = { manager?: boolean; /** O totem finaliza a venda sozinho, no próprio caixa. */ direct?: boolean; has_pin?: boolean; settings: Settings; available_methods: { code: string; name: string }[]; product_count: number; blocked_count: number; categories?: TotemCategory[]; kiosks: Kiosk[]; orders: Order[] };
 export type Result = { ok?: boolean; error?: string; [k: string]: unknown };
 export type CashSession = { id: string; business_date: string; today: boolean; opened_at: string; opening: number; sales_count: number; sales_total: number; expected_cash: number; payments: { method: string; amount: number }[] | null };
-export type KioskCash = { id: string; name: string; code: string; active: boolean; branch: string; same_branch: boolean; /** Vendendo agora. */ ready: boolean; open: CashSession[]; closed: { id: string; business_date: string; closed_at: string; sales_count: number; sales_total: number }[] };
+export type PendingNote = { order_id: string; sale_number: number | null; total: number; created_at: string; status: string | null; reason: string | null };
+export type KioskCash = { id: string; name: string; code: string; active: boolean; branch: string; same_branch: boolean; /** Vendendo agora. */ ready: boolean; /** Com a NFC-e, o caixa pode estar aberto e o totem parado por falta de série. */ cash_ready?: boolean; fiscal?: boolean; series?: string | null; pending?: PendingNote[]; open: CashSession[]; closed: { id: string; business_date: string; closed_at: string; sales_count: number; sales_total: number }[] };
 /** Faz a gravação, mostra o aviso e atualiza a tela. Devolve null quando não deu certo. */
 export type Run = (work: () => Promise<Result>, done: string) => Promise<Result | null>;
 
@@ -15,6 +16,11 @@ const ERRORS: Record<string, string> = {
   products_migration_missing: 'O banco ainda não tem a lista de produtos do totem. Aplique a migração 20261229120000_self_service_products.sql.',
   manager_migration_missing: 'O banco ainda não tem o gerenciador do totem. Aplique a migração 20261230100000_self_service_manager.sql.',
   cash_migration_missing: 'O banco ainda não tem o caixa do totem. Aplique a migração 20261231120000_self_service_own_cash.sql.',
+  fiscal_migration_missing: 'O banco ainda não tem a NFC-e do totem. Aplique a migração 20261231130000_self_service_fiscal.sql.',
+  kiosk_series_missing: 'Este totem ainda não tem série de NFC-e. Escolha uma em Fiscal > Caixas × Série Fiscal.',
+  fiscal_certificate_missing: 'Falta um certificado digital A1 válido. Cadastre em Fiscal > Certificado Digital A1.',
+  nfce_not_authorized: 'A nota não foi autorizada. Veja o motivo na lista ou em Documentos Fiscais.',
+  sale_not_completed: 'Esta venda foi cancelada.',
   cash_already_open: 'O terminal deste totem já está com um caixa aberto. Confira em Operações de Caixa.',
   kiosk_register_failed: 'Não foi possível criar o terminal do totem em Caixas e PDVs.',
   kiosk_other_branch: 'Este totem é de outra filial. Entre com um usuário dela para abrir o caixa.',

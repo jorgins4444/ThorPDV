@@ -14,7 +14,9 @@ import { ART } from './art';
 import own from './kiosk.module.css';
 
 type Settings = { title: string; welcome: string; finish_message: string; ask_name: boolean; ask_document: boolean; idle_seconds: number; theme: string; show_logo: boolean; logo_id: string | null; show_categories: boolean; show_promotions: boolean; print_ticket: boolean; allow_anonymous: boolean };
-type Store = { products: TotemProduct[]; methods: { code: string; name: string }[]; settings: Settings; kiosk: string; categories?: TotemCategory[]; hasPin?: boolean; /** Quantas formas o banco aceita no mesmo pedido. Zero: não divide. */ splitMax?: number; /** O totem finaliza a venda no próprio caixa. Falso: banco antigo, paga no balcão. */ direct?: boolean };
+type Store = { products: TotemProduct[]; methods: { code: string; name: string }[]; settings: Settings; kiosk: string; categories?: TotemCategory[]; hasPin?: boolean; /** Quantas formas o banco aceita no mesmo pedido. Zero: não divide. */ splitMax?: number; /** O totem finaliza a venda no próprio caixa. Falso: banco antigo, paga no balcão. */ direct?: boolean; /** Vende com NFC-e. */ fiscal?: boolean };
+/** A nota da venda: sendo emitida, autorizada ou deixada para o lojista resolver. */
+type Note = { state: 'sending' | 'ok' | 'pending'; document?: string; qr?: string };
 type View = 'main' | 'products' | 'confirm' | 'split' | 'leave' | 'done';
 type Hit = { product?: TotemProduct; text: string; at: number };
 type State = 'loading' | 'activate' | 'closed' | 'till' | 'blocked' | 'offline' | 'ready';
@@ -30,6 +32,8 @@ const ALL = '*';
 const DEFAULTS: Settings = { title: '', welcome: 'Toque para começar seu pedido', finish_message: 'Leve este número ao caixa para pagar e retirar.', ask_name: true, ask_document: true, idle_seconds: 90, theme: 'verde', show_logo: true, logo_id: null, show_categories: true, show_promotions: true, print_ticket: true, allow_anonymous: true };
 /** Mostrado por trás do pedido de código, antes de o aparelho ser ativado. */
 const DEMO: Store = { products: [], methods: [{ code: 'pix', name: 'PIX' }, { code: 'credit_card', name: 'Cartão' }], settings: { ...DEFAULTS, title: 'Sua loja' }, kiosk: '' };
+/** A SEFAZ responde em até 30 segundos; depois disso a nota fica pendente no módulo. */
+const NOTE_MS = 50_000;
 const THANKS = 'Obrigado pela compra!';
 const ORDER_ERRORS: Record<string, string> = {
   offline: 'Estamos sem conexão. Seu carrinho continua aqui: tente de novo em instantes ou vá ao caixa.',
@@ -39,6 +43,8 @@ const ORDER_ERRORS: Record<string, string> = {
   consumer_document_required: 'Informe o CPF para concluir o pedido.',
   payments_total_changed: 'O preço de um produto mudou. Divida o pagamento de novo.',
   invalid_payments: 'Divida o pagamento de novo.',
+  nfce_consumer_document_required: 'Compras a partir de R$ 10.000,00 precisam do CPF na nota.',
+  nfce_amount_requires_nfe: 'Este valor não pode ser vendido aqui. Por favor, vá ao caixa.',
   kiosk_sale_failed: 'Não foi possível finalizar a compra. Nada foi gravado: tente de novo ou chame um atendente.',
   too_many_orders: 'Muitas compras seguidas neste totem. Aguarde um pouco ou vá ao caixa.',
 };
@@ -60,6 +66,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState<Ticket | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   const [warn, setWarn] = useState(false);
   const [service, setService] = useState(false);
   const hold = useRef(0);
@@ -99,7 +106,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
       products: products.filter(p => p.price > 0).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
       methods: ((head?.methods as Store['methods']) ?? []).filter(m => SELF_SERVICE_METHODS.has(m.code)),
       settings: { ...DEFAULTS, ...((head?.settings as Partial<Settings>) ?? {}) }, kiosk: String(head?.kiosk ?? ''),
-      categories: (head?.categories as TotemCategory[]) ?? [], hasPin: head?.has_pin === true, splitMax: num(head?.split_max) || (head?.split === true ? 2 : 0), direct: head?.direct === true,
+      categories: (head?.categories as TotemCategory[]) ?? [], hasPin: head?.has_pin === true, splitMax: num(head?.split_max) || (head?.split === true ? 2 : 0), direct: head?.direct === true, fiscal: head?.fiscal === true,
     };
     stale.current ||= Boolean(version && head?.versao && head.versao !== version);
     renewed.current = true;
@@ -121,7 +128,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
   }, [load]);
 
   const reset = useCallback(() => {
-    setView('main'); setHit(null); setCardOpen(false); setCart({}); setCategory(''); setSearch(''); setName(''); setDocumentDigits(''); setAskDoc(false); setMethod(''); setSplit(null); setError(''); setDone(null); setWarn(false); setService(false); requestId.current = '';
+    setView('main'); setHit(null); setCardOpen(false); setCart({}); setCategory(''); setSearch(''); setName(''); setDocumentDigits(''); setAskDoc(false); setMethod(''); setSplit(null); setError(''); setDone(null); setNote(null); setWarn(false); setService(false); requestId.current = '';
   }, []);
 
   const products = useMemo(() => store?.products ?? [], [store]);
@@ -139,12 +146,13 @@ export function KioskApp({ version = '' }: { version?: string }) {
 
   // Sem toque por um tempo, apaga o pedido e os dados do cliente: o próximo não vê nada do anterior.
   const inUse = service || view !== 'main' || count > 0 || Boolean(method) || cardOpen;
+  const issuing = note?.state === 'sending';
   const idleFor = (store?.settings.idle_seconds ?? 90) * 1000;
   // O totem fica aberto o dia todo: quando sai versão nova, recarrega assim que ninguém está usando.
   useEffect(() => { if (store && !inUse && !sending && stale.current) window.location.reload(); }, [store, inUse, sending]);
 
   useEffect(() => {
-    if (sending || !inUse) return;
+    if (sending || issuing || !inUse) return;
     let last = Date.now();
     const limit = view === 'done' ? 20_000 : idleFor;
     const touch = () => { last = Date.now(); setWarn(false); };
@@ -154,7 +162,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
     }, 1000);
     window.addEventListener('pointerdown', touch); window.addEventListener('keydown', touch);
     return () => { window.clearInterval(timer); window.removeEventListener('pointerdown', touch); window.removeEventListener('keydown', touch); };
-  }, [view, inUse, sending, idleFor, reset]);
+  }, [view, inUse, sending, issuing, idleFor, reset]);
 
   function scanned(code: string) {
     const p = findByCode(products, code);
@@ -218,14 +226,21 @@ export function KioskApp({ version = '' }: { version?: string }) {
     };
   }
 
+  /** A venda já está gravada: falhar aqui não a desfaz, só deixa a nota para o lojista emitir. */
+  async function issue(id: string) {
+    setNote({ state: 'sending' });
+    const r = await api('/api/autoatendimento/nota', { id }, NOTE_MS);
+    setNote(r.ok && r.document ? { state: 'ok', document: String(r.document), qr: String(r.qr ?? '') } : { state: 'pending' });
+  }
+
   async function send() {
     if ((!method && !both) || sending || !lines.length) return;
     setSending(true); setError('');
     requestId.current ||= newId();
     const r = await api('/api/autoatendimento/pedido', { id: requestId.current, items: lines.map(l => ({ product_id: l.p.id, quantity: l.quantity })), payment_method: both?.[0].method ?? method, ...(both ? { payments: both } : {}), customer_name: name.trim(), consumer_document: documentDigits });
     setSending(false);
-    if (r.ok) { setDone(ticketOf(r)); setView('done'); void load(); return; }
-    if (r.error === 'kiosk_not_found' || r.error === 'module_disabled' || r.error === 'kiosk_blocked' || r.error === 'kiosk_cash_closed') { reset(); void load(); return; }
+    if (r.ok) { setDone(ticketOf(r)); setView('done'); void load(); if (r.fiscal === true) void issue(requestId.current); return; }
+    if (r.error === 'kiosk_not_found' || r.error === 'module_disabled' || r.error === 'kiosk_blocked' || r.error === 'kiosk_cash_closed' || r.error === 'kiosk_series_missing') { reset(); void load(); return; }
     if (!r.retry) requestId.current = '';
     if (r.error === 'insufficient_stock' || r.error === 'product_unavailable') {
       const id = String(r.product_id ?? ''); const left = Math.floor(num(r.available));
@@ -238,7 +253,7 @@ export function KioskApp({ version = '' }: { version?: string }) {
   }
 
   const direct = store?.direct === true;
-  const printing = view === 'done' && Boolean(done) && Boolean(store?.settings.print_ticket);
+  const printing = view === 'done' && Boolean(done) && Boolean(store?.settings.print_ticket) && (!note || note.state === 'pending');
   useEffect(() => { if (printing) window.print(); }, [printing]);
 
   const root = `${styles.root} ${own.kiosk}`;
@@ -252,12 +267,15 @@ export function KioskApp({ version = '' }: { version?: string }) {
 
   const { settings, methods } = shown;
   if (view === 'done' && done) return <main className={root} data-theme={store?.settings.theme} data-thor-feedback-ui="true"><div className={styles.center} role="status">
-    <p className={own.lead}>{done.sale ? 'Compra finalizada. Venda número' : 'Seu pedido é o número'}</p><strong className={own.ticket}>{done.number}</strong>
+    <p className={own.lead}>{done.sale ? 'Compra finalizada. Venda número' : 'Seu pedido é o número'}</p><strong className={`${own.ticket} ${note ? own.small : ''}`}>{done.number}</strong>
     <p className={styles.bigSum}>{money(done.total)}</p>
     <h1>{done.message}</h1>
     {(done.sale || done.payments.length > 1) && <p className={own.lead}>{done.payments.map(p => `${p.name} ${money(p.amount)}`).join(' + ')}</p>}
-    {settings.print_ticket && <><Slip ticket={done} /><button type="button" className={styles.soft} onClick={() => window.print()}>Imprimir de novo</button></>}
-    <button type="button" className={styles.go} onClick={reset}>Concluir</button>
+    {note && <div className={own.note}>{note.state === 'sending' ? <p className={own.lead}>Emitindo a nota fiscal...</p> : note.state === 'pending' ? <p className={own.lead}>Sua compra está registrada, mas a nota fiscal ainda não saiu. Peça a nota a um atendente.</p>
+      : <>{note.qr && <img src={note.qr} alt="QR Code da nota fiscal" />}<p className={own.lead}>Nota fiscal emitida.{note.qr && ' Aponte a câmera do celular para ver.'}</p></>}</div>}
+    {settings.print_ticket && note?.state === 'ok' && <Danfe document={note.document!} />}
+    {settings.print_ticket && (!note || note.state === 'pending') && <><Slip ticket={done} /><button type="button" className={styles.soft} onClick={() => window.print()}>Imprimir de novo</button></>}
+    <button type="button" className={styles.go} disabled={issuing} onClick={reset}>Concluir</button>
   </div></main>;
 
   const accepts = (code: string) => methods.some(m => m.code === code);
@@ -374,6 +392,13 @@ function Slip({ ticket }: { ticket: Ticket }) {
     <style>{`@page { size: ${TICKET_MM.page}mm ${ticketHeight(head.length + body.length)}mm; margin: 0; } @media print { html, body { min-height: 0 !important; background: #fff !important; } }`}</style>
     <pre>{head.join('\n')}</pre><strong style={{ fontSize: `${TICKET_MM.big * .8}mm`, lineHeight: `${TICKET_MM.big}mm` }}>{ticket.number}</strong><pre>{body.join('\n')}</pre>
   </div>;
+}
+
+/** Imprime o DANFE por um quadro escondido, para a tela da venda continuar no lugar. */
+function Danfe({ document: id }: { document: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const print = () => { const page = frame.current?.contentWindow; if (page?.document.querySelector('table')) { page.focus(); page.print(); } };
+  return <><iframe ref={frame} className={own.danfe} title="Nota fiscal" aria-hidden="true" tabIndex={-1} src={`/api/autoatendimento/nota?id=${id}`} onLoad={print} /><button type="button" className={styles.soft} onClick={print}>Imprimir de novo</button></>;
 }
 
 /** O cliente marca as formas e digita o valor de cada uma. A que ele não digitou fica com o que falta. */
