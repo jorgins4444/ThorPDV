@@ -65,9 +65,11 @@ export function Checkout({ total, options, online, selfOrder, suggested, plan, c
     const interest = interestOn(amount);
     setPayments(list => [...list, { method, label: name(method), amount, ...(interest > 0 ? { interest } : {}), ...(isCard ? { brand, acquirer, installments: method === 'credit_card' ? installments : 1 } : {}) }]);
     if (method === 'cash') setChange(preview);
-    const next = payments.length === 0 && method === plan?.[0]?.method ? plan[1]?.method : '';
-    if (next && amount < remaining && methods.some(m => str(m.code) === next)) setMethod(next);
-    suggest(round2(remaining - amount));
+    const left = round2(remaining - amount);
+    // Segue a divisão que o cliente pediu enquanto o operador não sair dela.
+    const step = payments.length; const next = method === plan?.[step]?.method ? plan[step + 1] : undefined;
+    if (next && left > 0 && methods.some(m => str(m.code) === next.method)) { setMethod(next.method); suggest(step + 2 < plan!.length ? Math.min(next.amount, left) : left); return; }
+    suggest(left);
   }
   function remove(index: number) {
     const gone = payments[index];
