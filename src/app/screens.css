@@ -5,6 +5,7 @@
  * - As classes `lk-` são das peças de `list-kit.tsx`.
  * - As demais regras levam o mesmo visual às telas com marcação própria.
  * - Ficam de fora o Dashboard e telas com `data-own-style` (Nova Venda).
+ *   Com `data-own-style="content"` (Autoatendimento), o cabeçalho continua sendo o do sistema.
  *
  * O `#_` dentro de :not() não existe na página: serve para vencer as folhas antigas,
  * que usam !important, sem repetir seletores.
@@ -74,7 +75,7 @@ html[data-theme="azul"]:not(#_) {
 }
 
 /* ---------- Cabeçalho da tela ---------- */
-.erp-module-main:not(:has([data-own-style], #_)) > .erp-module-header {
+.erp-module-main:not(:has([data-own-style]:not([data-own-style="content"]), #_)) > .erp-module-header {
   background: transparent !important;
   border-bottom: 0 !important;
   box-shadow: none !important;
@@ -98,9 +99,9 @@ html[data-theme="azul"]:not(#_) {
 }
 /* Nova Venda mantém o cabeçalho compacto dela, agora até a borda direita. */
 @media (min-width: 761px) {
-  .erp-module-main:has([data-own-style]) > .erp-module-header { max-width: none !important; }
+  .erp-module-main:has([data-own-style]:not([data-own-style="content"])) > .erp-module-header { max-width: none !important; }
 }
-.erp-module-main:has([data-own-style]) > .erp-module-header .lk-title > span { display: none; }
+.erp-module-main:has([data-own-style]:not([data-own-style="content"])) > .erp-module-header .lk-title > span { display: none; }
 
 /* ---------- Conteúdo ---------- */
 .erp-module-main:not(:has([data-own-style], .bi-toolbar, #_)) {
@@ -335,7 +336,7 @@ html[data-theme="azul"]:not(#_) {
 }
 
 @media (max-width: 760px) {
-  .erp-module-main:not(:has([data-own-style], #_)) > .erp-module-header {
+  .erp-module-main:not(:has([data-own-style]:not([data-own-style="content"]), #_)) > .erp-module-header {
     & .lk-title { gap: 12px; }
     & .lk-title > span { width: 46px; height: 46px; }
     & .lk-title > span svg { width: 24px; height: 24px; }
