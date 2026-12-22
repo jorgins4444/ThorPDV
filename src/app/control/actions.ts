@@ -27,3 +27,8 @@ export async function controlResetCustomerPassword(tenantId:string,email:string)
  if(!tenantId||!email)return {ok:false,error:'Informe empresa e e-mail.'};
  return rpc('platform_customer_password_reset',{p_token:t,p_tenant:tenantId,p_email:email.trim().toLowerCase()});
 }
+
+// Domínios: principal da plataforma e subdomínio de cada base.
+export async function controlDomainsGet(){const t=await token();return rpc('platform_domains_get',{p_token:t});}
+export async function controlMainDomainSet(domain:string){const t=await token();return rpc('platform_main_domain_set',{p_token:t,p_domain:domain});}
+export async function controlTenantSubdomainSet(tenantId:string,subdomain:string){const t=await token();return rpc('platform_tenant_subdomain_set',{p_token:t,p_tenant:tenantId,p_subdomain:subdomain});}
