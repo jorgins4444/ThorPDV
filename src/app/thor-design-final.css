@@ -1,16 +1,5 @@
 /* Thor Gestão — acabamento visual global alinhado ao Product Studio. */
 .erp-module-shell{
-  --thor-purple:#8650dc;
-  --thor-purple-dark:#7040c4;
-  --thor-purple-soft:#f7f2ff;
-  --thor-green:#18b875;
-  --thor-green-soft:#e8f9f0;
-  --thor-ink:#292633;
-  --thor-muted:#777381;
-  --thor-border:#e8e4eb;
-  --thor-bg:#f5f5f7;
-  --thor-card:#fff;
-  --thor-shadow:0 4px 14px rgba(45,37,62,.035);
   font-family:Arial,Helvetica,sans-serif!important;
   background:var(--thor-bg)!important;
   color:var(--thor-ink)!important;

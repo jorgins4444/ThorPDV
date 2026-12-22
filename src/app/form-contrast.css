@@ -1,14 +1,6 @@
 /* Global form readability for the light ERP shell.
    Keep auth/marketing dark theme untouched; only normalize controls inside .erp-shell. */
 .erp-shell {
-  --form-text: #172033;
-  --form-muted: #667085;
-  --form-placeholder: #98a2b3;
-  --form-bg: #ffffff;
-  --form-bg-disabled: #f2f4f7;
-  --form-border: #cfd6df;
-  --form-focus: #6d39d8;
-  --form-focus-ring: rgba(109, 57, 216, .14);
   font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif;
   color-scheme: light;
 }

@@ -1,16 +1,3 @@
-:root {
-  --bg: #0b1020;
-  --panel: #121a2f;
-  --panel-soft: #18223c;
-  --text: #f7f9fc;
-  --muted: #9eabc4;
-  --accent: #f5b942;
-  --accent-strong: #ffd166;
-  --danger: #ff6b6b;
-  --success: #51cf66;
-  --border: #26324f;
-}
-
 * { box-sizing: border-box; }
 html { color-scheme: dark; }
 body {
@@ -55,17 +42,6 @@ button, input, select { font: inherit; }
 
 /* ThorPDV ERP */
 .erp-shell {
-  --erp-green: #00ad67;
-  --erp-green-dark: #008f57;
-  --erp-green-deep: #007c4d;
-  --erp-purple: #6d39d8;
-  --erp-purple-soft: #f0eafd;
-  --erp-ink: #172033;
-  --erp-copy: #5c6678;
-  --erp-border: #e4e8ef;
-  --erp-bg: #f4f6f8;
-  --erp-card: #ffffff;
-  --erp-shadow: 0 8px 24px rgba(22, 32, 51, .06);
   color-scheme: light;
   min-height: 100vh;
   display: grid;
