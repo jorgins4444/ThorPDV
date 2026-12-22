@@ -675,33 +675,31 @@ Itens em ordem aproximada de impacto, para orientar o trabalho:
 3. **Deploy manual** de migrations e Edge Functions; não há `config.toml`.
 
 **PDV Desktop**
-5. **Venda a prazo possivelmente sem `term`/`salesOrderId` no evento enviado**. `v3.finalizeSale` monta o `sale_completed` sem passar por `this.event`, então os wrappers de `commercial-v070` e `sale-identity-v830` não alteram o payload. Precisa ser verificado.
-6. **appVersion errada após a ativação:** `agent/v3-enroll.js` fixa `'0.4.0'`, e o heartbeat informa essa versão até o PDV reiniciar.
-7. **Patch instalado duas vezes:** `operations-server-v125` é instalado em `agent/bootstrap-v125.js` e de novo em `main-v090.js`, sem guarda.
-8. **Guarda de licença incompleta no PDV:** `catalogLocalSave` foi instalado depois de `device-access-v133`, então não passa por `requireDeviceAccess`. O envio continua barrado no transporte.
-9. **Build do Desktop não reprodutível:** `electron` e `electron-builder` estão em `latest`.
-10. **Bundle do renderer mantido à mão**, sem script de build. Há 13 JS e cerca de 15 CSS órfãos.
-11. **Atalhos de teclado conflitantes** entre camadas.
-12. **Segurança do renderer:** não há CSP, a janela principal usa `sandbox: false`, o renderer usa muito `innerHTML` e o token pode ficar em `plain:` se o `safeStorage` estiver indisponível.
+4. **Patch instalado duas vezes:** `operations-server-v125` é instalado em `agent/bootstrap-v125.js` e de novo em `main-v090.js`, sem guarda.
+5. **Guarda de licença incompleta no PDV:** `catalogLocalSave` foi instalado depois de `device-access-v133`, então não passa por `requireDeviceAccess`. O envio continua barrado no transporte.
+6. **Build do Desktop não reprodutível:** `electron` e `electron-builder` estão em `latest`.
+7. **Bundle do renderer mantido à mão**, sem script de build. Há 13 JS e cerca de 15 CSS órfãos.
+8. **Atalhos de teclado conflitantes** entre camadas.
+9. **Segurança do renderer:** não há CSP, a janela principal usa `sandbox: false`, o renderer usa muito `innerHTML` e o token pode ficar em `plain:` se o `safeStorage` estiver indisponível.
 
 **API e app web**
-13. **Rotas do PDV sem `pdvLicenseGuard`:** `recover`, `operations`, `cash/*`, `update/*`, `fiscal/cancel` e as rotas SmartPOS. Nas SmartPOS, o token também vai no corpo, não no header.
-14. **Outros pontos de segurança na web:**
+10. **Rotas do PDV sem `pdvLicenseGuard`:** `recover`, `operations`, `cash/*`, `update/*`, `fiscal/cancel` e as rotas SmartPOS. Nas SmartPOS, o token também vai no corpo, não no header.
+11. **Outros pontos de segurança na web:**
     - `/api/diagnostics/supabase` é pública.
     - URL e chave do Supabase estão fixas no código como reserva.
     - `/api/health` e `/api/release` informam versões fixas e desatualizadas.
-15. **Código morto e duplicado:**
+12. **Código morto e duplicado:**
     - workspaces não referenciados (`sale-workspace.tsx`, `bank-cnab-*-workspace.tsx`, `fiscal-workspace.tsx`, `dashboard-client.tsx`…);
     - CSS vazios ou sem import;
     - dois `erpFiscalSend` com implementações diferentes;
     - rotas de CEP duplicadas;
     - helpers `token()`/`rpc()` copiados em cada arquivo de actions.
-16. **Scripts em `public/` alterando o DOM do React:** quebram facilmente quando o markup muda.
+13. **Scripts em `public/` alterando o DOM do React:** quebram facilmente quando o markup muda.
 
 **Nomes, cobertura e documentação**
-17. **Nomes legados:** o cookie de produção se chama `thorpdv_test_session` e as funções de sessão, `temp_*`.
-18. **Cobertura de testes mínima** (ver seção 16).
-19. **Documentos desatualizados em `docs/`** (ver seção 18).
+14. **Nomes legados:** o cookie de produção se chama `thorpdv_test_session` e as funções de sessão, `temp_*`.
+15. **Cobertura de testes mínima** (ver seção 16).
+16. **Documentos desatualizados em `docs/`** (ver seção 18).
 
 ---
 

@@ -12,7 +12,9 @@ const {installDailyCashV083}=require('../agent/daily-cash-v083');
 const {buildReceipt}=require('../agent/receipt-print-v829');
 require('../agent/sqlite-optimization-v124').installSqliteOptimizationV124(require('../agent/store').Store);
 installThorAgentV3(ThorAgent);
+require('../agent/commercial-v070').installCommercialV070(ThorAgent);
 installSalesOptionsV071(ThorAgent);
+require('../agent/sales-settlement-v073').installSalesSettlementV073(ThorAgent);
 installDailyCashV083(ThorAgent);
 
 const product='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -66,6 +68,19 @@ test('venda sem juros não muda',()=>withAgent(async agent=>{
   const sale=await sell(agent,[card(100)]);
   assert.equal(amountOf(agent._dailyLocalCashSummary(),'credit_card'),100);
   assert.doesNotMatch(buildReceipt(sale.receipt,44),/JUROS/);
+}));
+
+test('venda a prazo leva o plano ao servidor; quitada na hora, não leva',()=>withAgent(async agent=>{
+  const term={method:'crediario',payment_term_id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',installments:2,first_due_days:30,interval_days:30,interest_percent:0};
+  const payload=id=>JSON.parse(agent.store.db.prepare('select payload from queue where id=?').get(id).payload);
+  const sellTerm=payments=>{agent.setCommercialContext({term});return agent.finalizeSale({customerId:product,items:[{productId:product,quantity:1}],payments});};
+  const open=await sellTerm([{method:'cash',amount:30}]);
+  assert.deepEqual(payload(open.eventId).term,term);
+  assert.equal(amountOf(agent._dailyLocalCashSummary(),'term_sale'),70);
+  const settled=await sellTerm([{method:'cash',amount:100}]);
+  assert.equal(payload(settled.eventId).term,undefined);
+  const plain=await sell(agent,[card(100)]);
+  assert.equal(payload(plain.eventId).term,undefined);
 }));
 
 test('juros inválidos são recusados e não gravam venda',()=>withAgent(async agent=>{

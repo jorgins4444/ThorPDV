@@ -1,5 +1,6 @@
 const os = require('os');
 const hardware = require('./hardware');
+const { version: APP_VERSION } = require('../package.json');
 
 function installEnrollV3(ThorAgent) {
   ThorAgent.prototype.enroll = async function ({ code, name }) {
@@ -8,7 +9,7 @@ function installEnrollV3(ThorAgent) {
       machineId: hardware.machineId(),
       name: name || `ThorPDV - ${os.hostname()}`,
       hostname: os.hostname(),
-      appVersion: '0.4.0',
+      appVersion: APP_VERSION,
       capabilities: {
         offline: true,
         printing: process.platform === 'win32',
@@ -49,7 +50,7 @@ function installEnrollV3(ThorAgent) {
     if (!response.ok || !data.ok) throw new Error(data.error || 'enrollment_failed');
     this.store.set('device_token', this.codec.encrypt(data.device_token));
     this.store.set('device_id', data.device_id);
-    this.sync.appVersion = '0.4.0';
+    this.sync.appVersion = APP_VERSION;
     this.sync.start();
     await this.sync.run(true);
     return this.status();
