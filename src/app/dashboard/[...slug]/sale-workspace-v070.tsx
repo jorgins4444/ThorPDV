@@ -397,7 +397,7 @@ export function SaleWorkspaceV070({priceTables,salesOptions}:{priceTables:Row[];
   const itemCount=cart.reduce((s,i)=>s+i.quantity,0);
   const tableName=tableId?str(priceTables.find(t=>str(t.id)===tableId)?.name):'Tabela padrão vigente';
 
-  return <div className={styles.studio}>
+  return <div className={styles.studio} data-own-style="">
     <div className={styles.actions}>
       <Link href="/dashboard/vendas/pedidos" className={styles.action} prefetch={false}><SaleIcon.document size={18}/>Pré-venda</Link>
       <button type="button" className={styles.action} onClick={()=>setCashMovement('withdrawal')} title="Retirar dinheiro do caixa"><SaleIcon.minusCircle size={18}/>Sangria</button>

@@ -16,7 +16,7 @@
 .fiscal-ui-collapsible>.fiscal-section-head h2{font-size:13px!important;margin:0 0 2px!important}
 .fiscal-ui-collapsible>.fiscal-section-head p{font-size:9px!important;margin:0!important;line-height:1.35;color:#817d87!important}
 .fiscal-ui-collapsible>.fiscal-section-head .fiscal-config-tag,.fiscal-ui-collapsible>.fiscal-section-head .fiscal-cert-status{margin-left:auto;margin-right:6px;padding:4px 7px!important;font-size:8px!important}
-.fiscal-ui-collapsible>.fiscal-section-head .fiscal-expand-toggle{flex:0 0 auto;border:1px solid #d8c9f3!important;background:#fff!important;color:#7040c4!important;border-radius:999px!important;padding:6px 10px!important;font-size:9px!important;font-weight:800!important;cursor:pointer}
+.fiscal-ui-collapsible>.fiscal-section-head .fiscal-expand-toggle{flex:0 0 auto;border:1px solid #d8c9f3!important;background:#fff!important;color:var(--color-primary-strong)!important;border-radius:999px!important;padding:6px 10px!important;font-size:9px!important;font-weight:800!important;cursor:pointer}
 .fiscal-ui-collapsible>.fiscal-section-head .fiscal-expand-toggle:after{content:'  +';font-size:11px}
 .fiscal-ui-collapsible:not(.is-collapsed)>.fiscal-section-head .fiscal-expand-toggle:after{content:'  −'}
 .fiscal-ui-collapsible:not(.is-collapsed)>.fiscal-section-head{border-bottom:1px solid #eeeaf1;background:#fcfbfd}

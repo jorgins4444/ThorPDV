@@ -4,7 +4,7 @@
  * Para incluir um tema: adicione-o aqui e crie o bloco `html[data-theme="<id>"]` no themes.css.
  */
 
-export type ThemeId = 'classico' | 'executive' | 'moderno';
+export type ThemeId = 'azul' | 'classico' | 'executive' | 'moderno';
 
 export type ThemeOption = {
   id: ThemeId;
@@ -16,9 +16,15 @@ export type ThemeOption = {
 
 export const THEMES: ThemeOption[] = [
   {
+    id: 'azul',
+    name: 'Azul ERP',
+    description: 'Menu azul-marinho, botões azuis, indicadores coloridos e tabelas com cabeçalho escuro.',
+    swatch: { sidebar: 'linear-gradient(180deg,#04204f,#021333)', background: '#f1f6ff', accent: '#0b5cf5', card: '#ffffff' },
+  },
+  {
     id: 'classico',
     name: 'Clássico',
-    description: 'O visual atual: menu verde, conteúdo claro e destaques em roxo.',
+    description: 'Menu verde, conteúdo claro e destaques em roxo.',
     swatch: { sidebar: 'linear-gradient(180deg,#00a865,#009456)', background: '#f5f5f7', accent: '#8650dc', card: '#ffffff' },
   },
   {
@@ -35,7 +41,10 @@ export const THEMES: ThemeOption[] = [
   },
 ];
 
-export const DEFAULT_THEME: ThemeId = 'classico';
+/** Usado enquanto a pessoa não escolhe um tema. */
+export const DEFAULT_THEME: ThemeId = 'azul';
+/** Visual das folhas de estilo sem `data-theme`. */
+const BASE_THEME: ThemeId = 'classico';
 export const THEME_STORAGE_KEY = 'thor:theme';
 
 export function isThemeId(value: unknown): value is ThemeId {
@@ -45,10 +54,10 @@ export function isThemeId(value: unknown): value is ThemeId {
 /** Aplica o tema na página e o guarda neste navegador. */
 export function applyTheme(id: ThemeId) {
   const root = document.documentElement;
-  if (id === DEFAULT_THEME) root.removeAttribute('data-theme');
+  if (id === BASE_THEME) root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', id);
   try { localStorage.setItem(THEME_STORAGE_KEY, id); } catch {}
 }
 
 /** Script curto que roda antes da página aparecer, para não piscar o tema padrão. */
-export const THEME_BOOT_SCRIPT = `(function(){try{var t=localStorage.getItem('${THEME_STORAGE_KEY}');if(t&&t!=='${DEFAULT_THEME}'&&/^[a-z-]+$/.test(t))document.documentElement.setAttribute('data-theme',t);}catch(e){}})();`;
+export const THEME_BOOT_SCRIPT = `(function(){var t='${DEFAULT_THEME}';try{var s=localStorage.getItem('${THEME_STORAGE_KEY}');if(s&&/^[a-z-]+$/.test(s))t=s;}catch(e){}if(t!=='${BASE_THEME}')document.documentElement.setAttribute('data-theme',t);})();`;

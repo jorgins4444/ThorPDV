@@ -74,10 +74,10 @@
   margin:0!important;
   padding:0!important;
   box-sizing:border-box!important;
-  border:1px dashed #8650dc!important;
+  border:1px dashed var(--color-primary)!important;
   border-radius:6px!important;
   background:#fff!important;
-  color:#8650dc!important;
+  color:var(--color-primary)!important;
   font-size:0!important;
   line-height:1!important;
   cursor:pointer!important;
@@ -87,7 +87,7 @@
 .product-studio-editor .studio-variant-image .studio-variant-image-actions label::before{
   content:'+'!important;
   display:block!important;
-  color:#8650dc!important;
+  color:var(--color-primary)!important;
   font-size:18px!important;
   font-weight:400!important;
   line-height:1!important;

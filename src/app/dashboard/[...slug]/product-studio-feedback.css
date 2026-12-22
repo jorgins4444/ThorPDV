@@ -42,8 +42,8 @@
 
 .product-studio-editor .studio-variant-table td:nth-child(2) strong{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#34313d;font-weight:650}
 .product-studio-editor .studio-variant-table td:nth-child(2) small{display:block;max-width:100%;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8d8994;font-size:8px}
-.product-studio-editor .studio-variant-table td:nth-child(8) input{width:min(132px,100%);min-height:28px;padding:5px 10px;border:1px solid #8650dc;border-radius:999px;color:#7040c4;background:#fff;text-align:center;font-size:9px;font-weight:700}
-.product-studio-editor .studio-variant-table td:nth-child(9) b{display:inline-flex;min-width:42px;min-height:27px;padding:4px 9px;align-items:center;justify-content:center;border-radius:999px;background:#f4effc;color:#7040c4;font-size:9px;font-weight:800}
+.product-studio-editor .studio-variant-table td:nth-child(8) input{width:min(132px,100%);min-height:28px;padding:5px 10px;border:1px solid var(--color-primary);border-radius:999px;color:var(--color-primary-strong);background:#fff;text-align:center;font-size:9px;font-weight:700}
+.product-studio-editor .studio-variant-table td:nth-child(9) b{display:inline-flex;min-width:42px;min-height:27px;padding:4px 9px;align-items:center;justify-content:center;border-radius:999px;background:#f4effc;color:var(--color-primary-strong);font-size:9px;font-weight:800}
 
 /* Segunda faixa: mantém os dados técnicos sem alargar a tela. */
 .product-studio-editor .studio-variant-table td:nth-child(4),
@@ -80,7 +80,7 @@
 .studio-variant-thumb.inherited{display:none}
 .studio-variant-thumb.inherited:after{display:none}
 .studio-variant-image-actions{order:1;display:flex;align-items:center;gap:3px;min-width:0;max-width:76px;overflow:visible}
-.studio-variant-image-actions label{width:26px;height:26px;min-width:26px;max-width:26px;padding:0;display:grid;place-items:center;overflow:hidden;border:1px dashed #8650dc;border-radius:6px;background:#fff;color:#8650dc;font:inherit;font-size:0;font-weight:700;line-height:1;cursor:pointer;white-space:nowrap}
+.studio-variant-image-actions label{width:26px;height:26px;min-width:26px;max-width:26px;padding:0;display:grid;place-items:center;overflow:hidden;border:1px dashed var(--color-primary);border-radius:6px;background:#fff;color:var(--color-primary);font:inherit;font-size:0;font-weight:700;line-height:1;cursor:pointer;white-space:nowrap}
 .studio-variant-image-actions label::before{content:'+';font-size:16px;font-weight:400;line-height:1}
 .studio-variant-image-actions label:hover{background:#f7f2ff}
 .studio-variant-image-actions label input{display:none!important}
@@ -100,7 +100,7 @@
 .product-studio-editor .studio-cover .studio-image-field.main .studio-image-preview:has(>span){display:none}
 .product-studio-editor .studio-cover .studio-image-field.main .studio-image-meta{order:1;display:flex;align-items:center;gap:3px;margin:0;flex:0 0 auto;flex-wrap:nowrap;white-space:nowrap}
 .product-studio-editor .studio-cover .studio-image-field.main .studio-image-meta strong{display:none!important}
-.product-studio-editor .studio-cover .studio-image-field.main .studio-image-meta label{width:26px;height:26px;min-width:26px;max-width:26px;padding:0;display:grid;place-items:center;overflow:hidden;border:1px dashed #8650dc;border-radius:6px;background:#fff;color:#8650dc;font-size:0;line-height:1;cursor:pointer;white-space:nowrap}
+.product-studio-editor .studio-cover .studio-image-field.main .studio-image-meta label{width:26px;height:26px;min-width:26px;max-width:26px;padding:0;display:grid;place-items:center;overflow:hidden;border:1px dashed var(--color-primary);border-radius:6px;background:#fff;color:var(--color-primary);font-size:0;line-height:1;cursor:pointer;white-space:nowrap}
 .product-studio-editor .studio-cover .studio-image-field.main .studio-image-meta label::before{content:'+';font-size:16px;font-weight:400;line-height:1}
 .product-studio-editor .studio-cover .studio-image-field.main .studio-image-meta label:hover{background:#f7f2ff}
 .product-studio-editor .studio-cover .studio-image-field.main .studio-image-meta label input{display:none!important}
@@ -114,8 +114,8 @@
 .enhanced-product-table thead th:nth-child(4)::after{content:'Código / SKU';font-size:9px}
 
 .studio-catalog-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 9px;padding:8px 10px;border:1px solid #eceaf0;border-radius:12px;background:#fff;box-shadow:0 4px 14px rgba(45,37,62,.025)}
-.studio-catalog-nav a{border:1px solid #ddd4ea;border-radius:999px;padding:6px 10px;color:#7040c4;background:#fff;font-size:9px;font-weight:700;text-decoration:none;transition:.15s ease}
-.studio-catalog-nav a:hover{border-color:#8650dc;background:#f5efff}
+.studio-catalog-nav a{border:1px solid #ddd4ea;border-radius:999px;padding:6px 10px;color:var(--color-primary-strong);background:#fff;font-size:9px;font-weight:700;text-decoration:none;transition:.15s ease}
+.studio-catalog-nav a:hover{border-color:var(--color-primary);background:var(--color-primary-soft)}
 
 @media(max-width:1050px){
   .product-studio-editor .studio-variant-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-inline:contain}

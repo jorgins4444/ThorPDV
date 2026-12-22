@@ -2,17 +2,19 @@
 
 import { FormEvent, useMemo, useState } from 'react';
 import { payableClassify, payableCreate, payableSettle, payablesFinancialContext, payablesList } from './payables-actions';
+import { ActButton, businessToday, KitIcon, KpiCards, Pager, plain, RowMenu, StatePill, TotalsBar, usePaging, type StateTone } from './list-kit';
 import { financialStructureGet } from './financial-structure-actions';
 
 type Row=Record<string,unknown>;
 type PayableRow=Row&{remaining:number;operational_status:string};
-type Modal='new'|'settle'|'classify'|null;
+type Modal='new'|'settle'|'classify'|'detail'|null;
 const text=(v:unknown)=>v==null?'':String(v);
 const num=(v:unknown)=>Number(v??0)||0;
 const money=(v:unknown)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(num(v));
 const date=(v:unknown)=>v?new Date(`${text(v).slice(0,10)}T12:00:00`).toLocaleDateString('pt-BR'):'—';
-const today=()=>new Date().toISOString().slice(0,10);
-const statusLabel:Record<string,string>={open:'Em aberto',partial:'Parcial',paid:'Pago',overdue:'Vencido',cancelled:'Cancelado'};
+const today=businessToday;
+const statusTone=(s:string):StateTone=>(({open:'ok',partial:'info',overdue:'bad',paid:'info',cancelled:'off'} as Record<string,StateTone>)[s]??'off');
+const statusLabel:Record<string,string>={open:'Pendente',partial:'Parcial',paid:'Pago',overdue:'Vencido',cancelled:'Cancelado'};
 
 export function PayablesWorkspaceV2({initial,suppliers,accounts,paymentMethods,categories,chartAccounts,costCenters,currentBranchId}:{initial:Row[];suppliers:Row[];accounts:Row[];paymentMethods:Row[];categories:Row[];chartAccounts:Row[];costCenters:Row[];currentBranchId:string}){
   const [rows,setRows]=useState(initial);
@@ -24,7 +26,12 @@ export function PayablesWorkspaceV2({initial,suppliers,accounts,paymentMethods,c
   const [modal,setModal]=useState<Modal>(null);
   const [selected,setSelected]=useState<Row|null>(null);
   const [query,setQuery]=useState('');
-  const [status,setStatus]=useState('open');
+  const [status,setStatus]=useState('');
+  const [dueFrom,setDueFrom]=useState('');
+  const [dueTo,setDueTo]=useState('');
+  const [filterOpen,setFilterOpen]=useState(false);
+  const [refreshing,setRefreshing]=useState(false);
+  const [picked,setPicked]=useState<Set<string>>(new Set());
   const [supplierId,setSupplierId]=useState('');
   const [categoryId,setCategoryId]=useState('');
   const [message,setMessage]=useState('');
@@ -54,24 +61,35 @@ export function PayablesWorkspaceV2({initial,suppliers,accounts,paymentMethods,c
   }),[rows]);
 
   const filtered=useMemo(()=>enriched.filter(r=>{
-    const q=query.trim().toLowerCase();
-    const matchQuery=!q||[r.description,r.supplier,r.due_date,r.category,r.account,r.cost_center].some(v=>text(v).toLowerCase().includes(q));
+    const q=plain(query).trim();
+    const matchQuery=!q||plain([r.description,r.supplier,r.category,r.account,r.cost_center].join(' ')).includes(q);
     const matchSupplier=!supplierId||text(r.supplier_id)===supplierId;
     const matchCategory=!categoryId||text(r.financial_category_id)===categoryId;
     const op=text(r.operational_status);
     const matchStatus=!status||(status==='open'?['open','partial','overdue'].includes(op):op===status);
-    return matchQuery&&matchSupplier&&matchCategory&&matchStatus;
-  }),[enriched,query,supplierId,categoryId,status]);
+    const due=text(r.due_date).slice(0,10);
+    const matchPeriod=(!dueFrom||due>=dueFrom)&&(!dueTo||(!!due&&due<=dueTo));
+    return matchQuery&&matchSupplier&&matchCategory&&matchStatus&&matchPeriod;
+  }),[enriched,query,supplierId,categoryId,status,dueFrom,dueTo]);
 
-  const summary=useMemo(()=>{
-    const live=enriched.filter(r=>text(r.status)!=='cancelled');
-    return {
-      open:live.filter(r=>['open','partial','overdue'].includes(text(r.operational_status))).reduce((s,r)=>s+num(r.remaining),0),
-      overdue:live.filter(r=>text(r.operational_status)==='overdue').reduce((s,r)=>s+num(r.remaining),0),
-      paid:live.filter(r=>text(r.status)==='paid').reduce((s,r)=>s+num(r.paid_amount),0),
-      count:live.filter(r=>['open','partial','overdue'].includes(text(r.operational_status))).length,
-    };
-  },[enriched]);
+  const totals=useMemo(()=>{
+    const day=businessToday();
+    return filtered.reduce<{amount:number;paid:number;due:number;today:number;late:number}>((a,r)=>{
+      if(text(r.status)==='cancelled')return a;
+      a.amount+=num(r.amount);a.paid+=num(r.paid_amount);a.due+=r.remaining;
+      if(text(r.due_date).slice(0,10)===day)a.today+=r.remaining;
+      if(r.operational_status==='overdue')a.late+=1;
+      return a;
+    },{amount:0,paid:0,due:0,today:0,late:0});
+  },[filtered]);
+  const paging=usePaging(filtered);
+  const pageIds=paging.visible.map(r=>text(r.id));
+  const pagePicked=pageIds.length>0&&pageIds.every(id=>picked.has(id));
+  const pickedRows=filtered.filter(r=>picked.has(text(r.id)));
+  const toggle=(id:string)=>setPicked(current=>{const next=new Set(current);if(!next.delete(id))next.add(id);return next;});
+  const togglePage=()=>setPicked(current=>{const next=new Set(current);pageIds.forEach(id=>pagePicked?next.delete(id):next.add(id));return next;});
+  const clear=()=>{setQuery('');setStatus('');setSupplierId('');setCategoryId('');setDueFrom('');setDueTo('');paging.setPage(1);};
+  async function reloadList(){setRefreshing(true);setMessage('');try{await refresh();}catch{setMessage('Não foi possível atualizar a lista. Tente novamente.');}setRefreshing(false);}
 
   async function refresh(){
     const [list,context,structure]=await Promise.all([payablesList(),payablesFinancialContext(),financialStructureGet()]);
@@ -87,6 +105,7 @@ export function PayablesWorkspaceV2({initial,suppliers,accounts,paymentMethods,c
   }
 
   function openNew(){setMessage('');setSelected(null);setModal('new');}
+  function openDetail(row:Row){setMessage('');setSelected(row);setModal('detail');}
   function openClassify(row:Row){setMessage('');setSelected(row);setModal('classify');}
   function openSettle(row:Row){
     setMessage('');setSelected(row);setModal('settle');
@@ -147,33 +166,60 @@ export function PayablesWorkspaceV2({initial,suppliers,accounts,paymentMethods,c
   const selectedCategory=selected?payableCategories.find(c=>text(c.id)===text(selected.financial_category_id)):undefined;
   const selectedAccount=selected?postingAccounts.find(a=>text(a.id)===text(selected.chart_account_id)):undefined;
 
-  return <div className="payables-v2">
-    <section className="payables-hero">
-      <article><span>Saldo a pagar</span><strong>{money(summary.open)}</strong><small>{summary.count} título(s) em aberto</small></article>
-      <article className="danger"><span>Vencido</span><strong>{money(summary.overdue)}</strong><small>prioridade de pagamento</small></article>
-      <article><span>Total já pago</span><strong>{money(summary.paid)}</strong><small>títulos carregados na consulta</small></article>
-      <article><span>Plano de Contas</span><strong>{postingAccounts.length}</strong><small>contas analíticas disponíveis</small></article>
+  return <div className="payables-v2 lk">
+    {message&&<div className="lk-note" role="status"><span>{message}</span><button type="button" onClick={()=>setMessage('')} aria-label="Fechar aviso">×</button></div>}
+    <KpiCards label="Resumo do resultado atual" items={[
+      {label:'Total a Pagar',value:money(totals.amount),icon:'coins',tone:'blue'},
+      {label:'Pago',value:money(totals.paid),icon:'check',tone:'green'},
+      {label:'Pendente',value:money(totals.due),hint:totals.late?`${totals.late} conta(s) vencida(s)`:undefined,icon:'clock',tone:'orange'},
+      {label:'Vencimentos Hoje',value:money(totals.today),icon:'calendar',tone:'purple'},
+    ]}/>
+
+    <section className="lk-bar" aria-label="Filtros da lista">
+      <button type="button" className="lk-main" aria-expanded={filterOpen} aria-controls="payables-more" onClick={()=>setFilterOpen(v=>!v)}><KitIcon name="funnel"/>Filtros<KitIcon name="down" size={13}/></button>
+      <div className="lk-period"><span>Período:</span><input type="date" aria-label="Vencimento de" value={dueFrom} onChange={e=>{setDueFrom(e.target.value);paging.setPage(1)}}/><span>até</span><input type="date" aria-label="Vencimento até" min={dueFrom||undefined} value={dueTo} onChange={e=>{setDueTo(e.target.value);paging.setPage(1)}}/></div>
+      <label className="lk-pick"><span>Situação:</span><select value={status} onChange={e=>{setStatus(e.target.value);paging.setPage(1)}}><option value="">Todas</option><option value="open">Pendentes</option><option value="overdue">Vencidas</option><option value="partial">Parciais</option><option value="paid">Pagas</option><option value="cancelled">Canceladas</option></select></label>
+      <label className="lk-find"><KitIcon name="loupe"/><input value={query} onChange={e=>{setQuery(e.target.value);paging.setPage(1)}} placeholder="Pesquisar por fornecedor, descrição..." aria-label="Pesquisar por fornecedor, descrição ou classificação"/></label>
+      <div className="lk-end"><button type="button" className="lk-plain" disabled={refreshing} onClick={()=>void reloadList()}><KitIcon name="refresh"/>{refreshing?'Atualizando...':'Atualizar'}</button><button type="button" className="lk-main" onClick={openNew}><KitIcon name="plus"/>Nova Conta</button></div>
     </section>
 
-    <section className="payables-card">
-      <header className="payables-header"><div><small>FINANCEIRO / CONTAS A PAGAR</small><h2>Obrigações e pagamentos</h2><p>Categoria financeira, conta analítica do Plano de Contas e Centro de Custo usam o cadastro financeiro atual do ThorGestão.</p></div><div className="payables-actions"><button className="secondary" onClick={()=>void refresh()}>↻ Atualizar</button><button className="primary" onClick={openNew}>＋ Nova conta a pagar</button></div></header>
-      {message&&<div className="payables-message">{message}<button onClick={()=>setMessage('')}>×</button></div>}
-      <div className="payables-filters classified">
-        <label className="search">Pesquisar<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Descrição, fornecedor ou classificação..."/></label>
-        <label>Situação<select value={status} onChange={e=>setStatus(e.target.value)}><option value="open">Pendentes</option><option value="overdue">Vencidas</option><option value="partial">Parciais</option><option value="paid">Pagas</option><option value="cancelled">Canceladas</option><option value="">Todas</option></select></label>
-        <label>Fornecedor<select value={supplierId} onChange={e=>setSupplierId(e.target.value)}><option value="">Todos</option>{suppliers.filter(s=>s.active!==false).map(s=><option key={text(s.id)} value={text(s.id)}>{text(s.name)}</option>)}</select></label>
-        <label>Categoria<select value={categoryId} onChange={e=>setCategoryId(e.target.value)}><option value="">Todas</option>{payableCategories.map(c=><option key={text(c.id)} value={text(c.id)}>{text(c.name)}</option>)}</select></label>
-        <button onClick={()=>{setQuery('');setStatus('open');setSupplierId('');setCategoryId('')}}>Limpar</button>
-      </div>
-      <div className="payables-table-wrap"><table className="classified"><thead><tr><th>Vencimento</th><th>Fornecedor</th><th>Descrição</th><th>Categoria / Plano de Contas</th><th>Centro de custo</th><th>Valor</th><th>Saldo</th><th>Situação</th><th></th></tr></thead><tbody>
-        {filtered.length===0?<tr><td colSpan={9} className="empty">Nenhuma conta encontrada.</td></tr>:filtered.map((r,i)=>{
-          const op=text(r.operational_status);const canPay=['open','partial','overdue'].includes(op)&&num(r.remaining)>0.009;
-          return <tr key={text(r.id)||String(i)} className={op==='overdue'?'overdue':''}><td><b>{date(r.due_date)}</b></td><td>{text(r.supplier)||'Sem fornecedor'}</td><td>{text(r.description)||'—'}</td><td><b>{text(r.category)||'Sem categoria'}</b><small>{text(r.account_code)} {text(r.account)}</small></td><td>{text(r.cost_center)||'Sem centro'}</td><td>{money(r.amount)}</td><td><strong>{money(r.remaining)}</strong></td><td><span className={`payables-status ${op}`}>{statusLabel[op]||op}</span></td><td><div className="row-actions"><button className="classify" onClick={()=>openClassify(r)}>Classificar</button>{canPay&&<button className="pay" onClick={()=>openSettle(r)}>Pagar</button>}</div></td></tr>;
+    <section id="payables-more" className="lk-panel" hidden={!filterOpen}><div>
+      <label>Fornecedor<select value={supplierId} onChange={e=>{setSupplierId(e.target.value);paging.setPage(1)}}><option value="">Todos</option>{suppliers.filter(s=>s.active!==false).map(s=><option key={text(s.id)} value={text(s.id)}>{text(s.name)}</option>)}</select></label>
+      <label>Categoria<select value={categoryId} onChange={e=>{setCategoryId(e.target.value);paging.setPage(1)}}><option value="">Todas</option>{payableCategories.map(c=><option key={text(c.id)} value={text(c.id)}>{text(c.name)}</option>)}</select></label>
+      <footer><button type="button" className="lk-plain" onClick={clear}>Limpar filtros</button></footer>
+    </div></section>
+
+    <section className="lk-box" aria-busy={refreshing}>
+      <div className="lk-scroll"><table className="lk-grid"><thead><tr>
+        <th className="lk-c"><input type="checkbox" checked={pagePicked} onChange={togglePage} aria-label="Selecionar as contas desta página"/></th>
+        <th>Situação</th><th>Vencimento</th><th>Detalhes</th><th>Classificação</th><th className="lk-n lk-line">Valor</th><th className="lk-n">Pago</th><th className="lk-n">A Pagar</th><th className="lk-c lk-line">Ações</th>
+      </tr></thead><tbody>
+        {filtered.length===0&&<tr><td colSpan={9} className="lk-none"><b>Nenhuma conta encontrada</b>Ajuste os filtros ou lance uma nova conta.</td></tr>}
+        {paging.visible.map(r=>{
+          const id=text(r.id);const op=r.operational_status;const name=text(r.supplier)||'Sem fornecedor';
+          const canPay=['open','partial','overdue'].includes(op)&&r.remaining>0.009;
+          return <tr key={id} className={picked.has(id)?'lk-picked':undefined}>
+            <td className="lk-c"><input type="checkbox" checked={picked.has(id)} onChange={()=>toggle(id)} aria-label={`Selecionar conta de ${name}`}/></td>
+            <td><StatePill tone={statusTone(op)}>{statusLabel[op]||op}</StatePill></td>
+            <td>{date(r.due_date)}</td>
+            <td><b>{text(r.description)||'—'}</b><span>{name}</span></td>
+            <td><b>{text(r.category)||'Sem categoria'}</b><small>{text(r.account_code)} {text(r.account)}</small><small>{text(r.cost_center)||'Sem centro de custo'}</small></td>
+            <td className="lk-n lk-line">{money(r.amount)}</td><td className="lk-n">{money(r.paid_amount)}</td><td className="lk-n">{money(text(r.status)==='cancelled'?0:r.remaining)}</td>
+            <td className="lk-c lk-line"><div className="lk-acts"><ActButton icon="eye" label={`Ver detalhes da conta de ${name}`} onClick={()=>openDetail(r)}/><ActButton icon="pencil" label={`Classificar conta de ${name}`} onClick={()=>openClassify(r)}/><RowMenu items={canPay?[{label:'Pagar',onSelect:()=>openSettle(r)}]:[]} label={`Mais ações da conta de ${name}`}/></div></td>
+          </tr>;
         })}
       </tbody></table></div>
-      <footer><span>{filtered.length} registro(s) exibido(s)</span><span>Plano de Contas e Centro de Custo refletem os cadastros financeiros atuais</span></footer>
+      <TotalsBar count={filtered.length} selected={pickedRows.length?`${pickedRows.length} selecionada(s): ${money(pickedRows.reduce((sum,r)=>sum+(text(r.status)==='cancelled'?0:r.remaining),0))} a pagar`:undefined} totals={[
+        {label:'Total',value:money(totals.amount),tone:'blue'},{label:'Pago',value:money(totals.paid),tone:'green'},{label:'A Pagar',value:money(totals.due),tone:'purple'},
+      ]}/>
     </section>
+    <Pager page={paging.page} pages={paging.pages} size={paging.size} onPage={paging.setPage} onSize={paging.setSize}/>
 
+    {modal==='detail'&&selected&&<div className="payables-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><section className="payables-modal" role="dialog" aria-modal="true" aria-label="Detalhes da conta"><header><div><small>DETALHES</small><h2>{text(selected.description)||'Conta a pagar'}</h2><p>{text(selected.supplier)||'Sem fornecedor'}</p></div><button type="button" onClick={()=>setModal(null)} aria-label="Fechar">×</button></header><dl className="lk-facts">
+      <div><dt>Valor original</dt><dd>{money(selected.amount)}</dd></div><div><dt>Já pago</dt><dd>{money(selected.paid_amount)}</dd></div><div><dt>Saldo</dt><dd>{money(text(selected.status)==='cancelled'?0:remaining)}</dd></div>
+      <div><dt>Situação</dt><dd>{statusLabel[text(selected.operational_status)]||text(selected.operational_status)}</dd></div><div><dt>Vencimento</dt><dd>{date(selected.due_date)}</dd></div><div><dt>Quitação</dt><dd>{date(selected.paid_at)}</dd></div>
+      <div><dt>Categoria</dt><dd>{text(selected.category)||'Sem categoria'}</dd></div><div><dt>Plano de Contas</dt><dd>{`${text(selected.account_code)} ${text(selected.account)}`.trim()||'—'}</dd></div><div><dt>Centro de custo</dt><dd>{text(selected.cost_center)||'—'}</dd></div>
+    </dl></section></div>}
     {modal==='new'&&<div className="payables-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><section className="payables-modal"><header><div><small>NOVO LANÇAMENTO</small><h2>Conta a pagar classificada</h2><p>Selecione explicitamente Categoria, Plano de Contas e Centro de Custo cadastrados.</p></div><button onClick={()=>setModal(null)}>×</button></header><form onSubmit={createSubmit}><label className="wide">Descrição<input required name="description" placeholder="Ex.: Energia elétrica - Agosto"/></label><label className="wide">Fornecedor<select name="supplier_id"><option value="">Sem fornecedor / despesa interna</option>{suppliers.filter(s=>s.active!==false).map(s=><option key={text(s.id)} value={text(s.id)}>{text(s.name)}</option>)}</select></label><label>Valor<input required name="amount" type="number" min="0.01" step="0.01"/></label><label>Vencimento<input required name="due_date" type="date" defaultValue={today()}/></label><label className="wide">Categoria financeira<select required name="financial_category_id" defaultValue={text(defaultCategory?.id)} onChange={e=>syncAccountFromCategory(e.currentTarget)}><option value="">Selecione...</option>{payableCategories.map(c=><option key={text(c.id)} value={text(c.id)}>{text(c.code)} · {text(c.name)}</option>)}</select></label><label className="wide">Plano de Contas<select required name="chart_account_id" defaultValue={text(defaultAccount?.id)}><option value="">Selecione a conta analítica...</option>{postingAccounts.map(a=><option key={text(a.id)} value={text(a.id)}>{text(a.code)} · {text(a.name)}</option>)}</select></label><label className="wide">Centro de custo<select name="cost_center_id" defaultValue={text(defaultCenter?.id)}><option value="">Automático pela filial</option>{activeCenters.map(c=><option key={text(c.id)} value={text(c.id)}>{text(c.code)} · {text(c.name)}{text(c.branch)?` · ${text(c.branch)}`:' · Corporativo'}</option>)}</select></label><div className="modal-actions"><button type="button" onClick={()=>setModal(null)}>Cancelar</button><button className="primary" disabled={saving}>{saving?'Salvando...':'Lançar conta'}</button></div></form></section></div>}
 
     {modal==='classify'&&selected&&<div className="payables-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><section className="payables-modal"><header><div><small>CLASSIFICAÇÃO GERENCIAL</small><h2>{text(selected.description)}</h2><p>Atual: {text(selectedCategory?.name)||'Sem categoria'} · {text(selectedAccount?.code)} {text(selectedAccount?.name)}</p></div><button onClick={()=>setModal(null)}>×</button></header><form onSubmit={classifySubmit}><label className="wide">Categoria financeira<select required name="financial_category_id" defaultValue={text(selected.financial_category_id)} onChange={e=>syncAccountFromCategory(e.currentTarget)}>{payableCategories.map(c=><option key={text(c.id)} value={text(c.id)}>{text(c.code)} · {text(c.name)}</option>)}</select></label><label className="wide">Plano de Contas<select required name="chart_account_id" defaultValue={text(selected.chart_account_id)||text(defaultAccount?.id)}>{postingAccounts.map(a=><option key={text(a.id)} value={text(a.id)}>{text(a.code)} · {text(a.name)}</option>)}</select></label><label className="wide">Centro de custo<select name="cost_center_id" defaultValue={text(selected.cost_center_id)||text(defaultCenter?.id)}><option value="">Automático pela filial</option>{activeCenters.map(c=><option key={text(c.id)} value={text(c.id)}>{text(c.code)} · {text(c.name)}{text(c.branch)?` · ${text(c.branch)}`:' · Corporativo'}</option>)}</select></label><div className="modal-actions"><button type="button" onClick={()=>setModal(null)}>Cancelar</button><button className="primary" disabled={saving}>{saving?'Atualizando...':'Salvar classificação'}</button></div></form></section></div>}

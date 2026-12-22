@@ -10,6 +10,7 @@ import {
   erpSettleReceivable,
   type ReceivableFilters,
 } from './receivables-actions';
+import { ActButton, businessToday, KitIcon, KpiCards, Pager, plain, RowMenu, StatePill, TotalsBar, usePaging, type RowMenuItem, type StateTone } from './list-kit';
 
 type Row = Record<string, unknown>;
 type Props = {
@@ -22,7 +23,6 @@ type Props = {
   costCenters: Row[];
   currentBranchId: string;
 };
-type Stats = { overdue: number; overdueValue: number; open: number; openValue: number; paid: number; total: number };
 
 const money = (v: unknown) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const text = (v: unknown) => (v == null ? '' : String(v));
@@ -37,8 +37,11 @@ const dateTime = (v: unknown) => {
   const d = new Date(String(v));
   return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 };
-const today = () => new Date().toISOString().slice(0, 10);
-const statusLabel = (s: unknown) => ({ open: 'Aberto', partial: 'Parcial', overdue: 'Vencido', paid: 'Quitado', cancelled: 'Estornado' }[String(s)] || String(s || '—'));
+const today = businessToday;
+const statusLabel = (s: unknown) => ({ open: 'Pendente', partial: 'Parcial', overdue: 'Vencido', paid: 'Quitado', cancelled: 'Estornado' }[String(s)] || String(s || '—'));
+const statusTone = (s: string): StateTone => (({ open: 'ok', partial: 'info', overdue: 'bad', paid: 'info', cancelled: 'off' } as Record<string, StateTone>)[s] ?? 'off');
+const titleNumber = (row: Row) => row.sale_number ? `VENDA-${text(row.sale_number)}` : 'MANUAL';
+const installmentOf = (row: Row) => row.installment ? `${text(row.installment)}/${text(row.installments) || text(row.installment)}` : '1/1';
 const docLabel = (s: unknown) => (String(s) === 'boleto' ? 'Boleto' : 'Crediário');
 const methodLabel = (s: unknown) => ({ cash: 'Dinheiro', pix: 'PIX', credit_card: 'Cartão de crédito', debit_card: 'Cartão de débito', voucher: 'Voucher', bank_transfer: 'Transferência', bank_slip: 'Boleto' }[String(s)] || String(s || '—'));
 const empty: ReceivableFilters = { customerName: '', status: '', documentType: '', customerId: '', issuedFrom: '', issuedTo: '', dueFrom: '', dueTo: '', paidFrom: '', paidTo: '' };
@@ -66,7 +69,9 @@ export function ReceivablesWorkspaceV2({ initial, customers, accounts, paymentMe
   const [rows, setRows] = useState<Row[]>(initial);
   const [filters, setFilters] = useState<ReceivableFilters>(empty);
   const [appliedFilters, setAppliedFilters] = useState<ReceivableFilters>(empty);
-  const [filterOpen, setFilterOpen] = useState(true);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [filterError, setFilterError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [message, setMessage] = useState('');
@@ -106,14 +111,26 @@ export function ReceivablesWorkspaceV2({ initial, customers, accounts, paymentMe
     ??activeCenters.find(c => !text(c.branch_id) && c.is_default===true)
     ??activeCenters[0], [activeCenters,currentBranchId]);
   const selectedCustomer = useMemo(() => activeCustomers.find(c => String(c.id) === newCustomer), [activeCustomers, newCustomer]);
-  const stats = useMemo(() => rows.reduce<Stats>((a, r) => {
-    const s = String(r.status);
-    if (s === 'overdue') { a.overdue += 1; a.overdueValue += Number(r.remaining || 0); }
-    if (s === 'open' || s === 'partial') { a.open += 1; a.openValue += Number(r.remaining || 0); }
-    if (s === 'paid') a.paid += 1;
-    if (s !== 'cancelled') a.total += Number(r.remaining || 0);
-    return a;
-  }, { overdue: 0, overdueValue: 0, open: 0, openValue: 0, paid: 0, total: 0 }), [rows]);
+  // A pesquisa filtra o que já foi carregado; período e situação consultam o servidor.
+  const shown = useMemo(() => {
+    const q = plain(query).trim();
+    return q ? rows.filter(r => plain([r.customer, r.customer_document, r.description, titleNumber(r), docLabel(r.document_type)].join(' ')).includes(q)) : rows;
+  }, [rows, query]);
+  const totals = useMemo(() => {
+    const day = businessToday();
+    return shown.reduce<{ amount: number; paid: number; due: number; today: number; late: number }>((a, r) => {
+      if (r.status === 'cancelled') return a;
+      const remaining = Number(r.remaining || 0);
+      a.amount += Number(r.amount || 0); a.paid += Number(r.paid_amount || 0); a.due += remaining;
+      if (text(r.due_date).slice(0, 10) === day) a.today += remaining;
+      if (r.status === 'overdue') a.late += 1;
+      return a;
+    }, { amount: 0, paid: 0, due: 0, today: 0, late: 0 });
+  }, [shown]);
+  const paging = usePaging(shown);
+  const pageIds = paging.visible.map(r => text(r.id));
+  const pagePicked = pageIds.length > 0 && pageIds.every(id => picked.has(id));
+  const pickedRows = shown.filter(r => picked.has(text(r.id)));
   const activeFilters = useMemo(() => {
     const items: string[] = [];
     if (appliedFilters.customerName) items.push(`Nome: ${appliedFilters.customerName}`);
@@ -148,14 +165,18 @@ export function ReceivablesWorkspaceV2({ initial, customers, accounts, paymentMe
     startTransition(async () => {
       try {
         const r = await erpReceivablesList(next);
-        if (r.ok) { setRows(r.data); setAppliedFilters({ ...next }); setMessage(''); }
+        if (r.ok) { setRows(r.data); setAppliedFilters({ ...next }); setPicked(new Set()); paging.setPage(1); setMessage(''); }
         else setFilterError(errorLabel(r.error));
       } catch {
         setFilterError('Não foi possível consultar os títulos. Tente novamente.');
       }
     });
   };
-  const clear = () => { setFilters({ ...empty }); load(empty); };
+  /** Período e situação da barra: consultam assim que mudam. */
+  const apply = (patch: ReceivableFilters) => { const next = { ...filters, ...patch }; setFilters(next); load(next); };
+  const clear = () => { setFilters({ ...empty }); setQuery(''); load(empty); };
+  const toggle = (id: string) => setPicked(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
+  const togglePage = () => setPicked(current => { const next = new Set(current); pageIds.forEach(id => pagePicked ? next.delete(id) : next.add(id)); return next; });
   const reload = async () => { const r = await erpReceivablesList(appliedFilters); if (r.ok) setRows(r.data); };
 
   function syncAccountFromCategory(select:HTMLSelectElement){
@@ -253,61 +274,68 @@ export function ReceivablesWorkspaceV2({ initial, customers, accounts, paymentMe
     await reload();
   }
 
-  return <div className="recv2">
-    <section className="recv2-head">
-      <div><span>FINANCEIRO</span><h2>Contas a Receber</h2><p>Acompanhe sua carteira, consulte quitações e organize os próximos recebimentos.</p></div>
-      <div className="recv2-head-actions"><button type="button" className="recv2-filter-btn" aria-expanded={filterOpen} aria-controls="recv2-filters" onClick={() => setFilterOpen(v => !v)}>{filterOpen ? 'Ocultar filtros' : 'Exibir filtros'}</button><button type="button" className="recv2-primary" onClick={() => setCreateOpen(true)}>＋ Novo lançamento</button></div>
-    </section>
-    {message && <div className="recv2-message"><span>{message}</span><button type="button" onClick={() => setMessage('')}>×</button></div>}
-    <section className="recv2-stats" aria-label="Resumo do resultado atual">
-      <article><span>Saldo a receber</span><strong>{money(stats.total)}</strong><small>total em aberto no resultado</small></article>
-      <article className="danger"><span>Em atraso</span><strong>{money(stats.overdueValue)}</strong><small>{stats.overdue} título(s) vencido(s)</small></article>
-      <article><span>A vencer</span><strong>{money(stats.openValue)}</strong><small>{stats.open} título(s) em aberto</small></article>
-      <article className="success"><span>Títulos quitados</span><strong>{stats.paid}</strong><small>no resultado atual</small></article>
+  return <div className="recv2 lk">
+    {message && <div className="lk-note" role="status"><span>{message}</span><button type="button" onClick={() => setMessage('')} aria-label="Fechar aviso">×</button></div>}
+    <KpiCards label="Resumo do resultado atual" items={[
+      { label: 'Total a Receber', value: money(totals.amount), icon: 'coins', tone: 'blue' },
+      { label: 'Recebido', value: money(totals.paid), icon: 'check', tone: 'green' },
+      { label: 'Pendente', value: money(totals.due), hint: totals.late ? `${totals.late} título(s) vencido(s)` : undefined, icon: 'clock', tone: 'orange' },
+      { label: 'Vencimentos Hoje', value: money(totals.today), icon: 'calendar', tone: 'purple' },
+    ]}/>
+
+    <section className="lk-bar" aria-label="Filtros da lista">
+      <button type="button" className="lk-main" aria-expanded={filterOpen} aria-controls="recv2-filters" onClick={() => setFilterOpen(v => !v)}><KitIcon name="funnel"/>Filtros<KitIcon name="down" size={13}/></button>
+      <div className="lk-period"><span>Período:</span><input type="date" aria-label="Vencimento de" value={filters.dueFrom || ''} onChange={e => apply({ dueFrom: e.target.value })}/><span>até</span><input type="date" aria-label="Vencimento até" min={filters.dueFrom || undefined} value={filters.dueTo || ''} onChange={e => apply({ dueTo: e.target.value })}/></div>
+      <label className="lk-pick"><span>Situação:</span><select value={filters.status || ''} onChange={e => apply({ status: e.target.value })}><option value="">Todas</option><option value="open">Pendentes</option><option value="overdue">Vencidas</option><option value="paid">Quitadas</option><option value="cancelled">Estornadas</option></select></label>
+      <label className="lk-find"><KitIcon name="loupe"/><input value={query} onChange={e => { setQuery(e.target.value); paging.setPage(1); }} placeholder="Pesquisar por cliente, descrição..." aria-label="Pesquisar por cliente, descrição ou número"/></label>
+      <div className="lk-end"><button type="button" className="lk-plain" disabled={pending} onClick={() => load(filters)}><KitIcon name="refresh"/>{pending ? 'Atualizando...' : 'Atualizar'}</button><button type="button" className="lk-main" onClick={() => setCreateOpen(true)}><KitIcon name="plus"/>Nova Conta</button></div>
     </section>
 
-    <section id="recv2-filters" className="recv2-filters" hidden={!filterOpen}>
-      <header><div><b>Filtrar recebimentos</b><span>Combine cliente, situação e períodos para consultar sua carteira.</span></div></header>
+    <section id="recv2-filters" className="lk-panel" hidden={!filterOpen}>
       <form onSubmit={e => { e.preventDefault(); load(); }}>
-        <fieldset disabled={pending} className="recv2-filter-fields">
-          <legend className="recv2-sr-only">Filtros da carteira</legend>
-          <div className="recv2-filter-grid">
-            <label className="wide">Buscar por nome<input value={filters.customerName || ''} onChange={e => set('customerName', e.target.value)} placeholder="Digite o nome do cliente" /></label>
-            <label>Situação<select value={filters.status || ''} onChange={e => set('status', e.target.value)}><option value="">Todas as situações</option><option value="overdue">Vencidos</option><option value="open">Em aberto (inclui parciais)</option><option value="paid">Quitados</option><option value="cancelled">Estornados</option></select></label>
-            <label>Tipo de documento<select value={filters.documentType || ''} onChange={e => set('documentType', e.target.value)}><option value="">Todos os documentos</option><option value="boleto">Boleto</option><option value="crediario">Crediário</option></select></label>
-            <label className="recv2-filter-customer">Cliente cadastrado<select value={filters.customerId || ''} onChange={e => set('customerId', e.target.value)}><option value="">Todos os clientes</option>{activeCustomers.map(c => <option key={String(c.id)} value={String(c.id)}>{String(c.name)}</option>)}</select></label>
-          </div>
-          <div className="recv2-date-groups">
-            <fieldset><legend>Vencimento</legend><div className="recv2-date-range"><label>Vencimento de<input type="date" value={filters.dueFrom || ''} onChange={e => set('dueFrom', e.target.value)} /></label><label>Vencimento até<input type="date" min={filters.dueFrom || undefined} value={filters.dueTo || ''} onChange={e => set('dueTo', e.target.value)} /></label></div></fieldset>
-            <fieldset><legend>Emissão</legend><div className="recv2-date-range"><label>Emissão de<input type="date" value={filters.issuedFrom || ''} onChange={e => set('issuedFrom', e.target.value)} /></label><label>Emissão até<input type="date" min={filters.issuedFrom || undefined} value={filters.issuedTo || ''} onChange={e => set('issuedTo', e.target.value)} /></label></div></fieldset>
-            <fieldset className="recv2-paid-period"><legend>Quitação</legend><div className="recv2-date-range"><label>Quitação de<input type="date" value={filters.paidFrom || ''} onChange={e => set('paidFrom', e.target.value)} /></label><label>Quitação até<input type="date" min={filters.paidFrom || undefined} value={filters.paidTo || ''} onChange={e => set('paidTo', e.target.value)} /></label></div><p>Consulta a data registrada de quitação do título.</p></fieldset>
-          </div>
-        </fieldset>
-        {filterError && <p className="recv2-filter-error" role="alert">{filterError}</p>}
-        <footer><span>Os indicadores acompanham o resultado da consulta.</span><button type="button" disabled={pending} onClick={clear}>Limpar filtros</button><button type="submit" className="recv2-primary" disabled={pending}>{pending ? 'Consultando...' : 'Aplicar filtros'}</button></footer>
+        <label>Tipo de documento<select value={filters.documentType || ''} onChange={e => set('documentType', e.target.value)}><option value="">Todos os documentos</option><option value="boleto">Boleto</option><option value="crediario">Crediário</option></select></label>
+        <label>Cliente cadastrado<select value={filters.customerId || ''} onChange={e => set('customerId', e.target.value)}><option value="">Todos os clientes</option>{activeCustomers.map(c => <option key={String(c.id)} value={String(c.id)}>{String(c.name)}</option>)}</select></label>
+        <label>Emissão de<input type="date" value={filters.issuedFrom || ''} onChange={e => set('issuedFrom', e.target.value)} /></label>
+        <label>Emissão até<input type="date" min={filters.issuedFrom || undefined} value={filters.issuedTo || ''} onChange={e => set('issuedTo', e.target.value)} /></label>
+        <label>Quitação de<input type="date" value={filters.paidFrom || ''} onChange={e => set('paidFrom', e.target.value)} /></label>
+        <label>Quitação até<input type="date" min={filters.paidFrom || undefined} value={filters.paidTo || ''} onChange={e => set('paidTo', e.target.value)} /></label>
+        <footer><button type="button" className="lk-plain" disabled={pending} onClick={clear}>Limpar filtros</button><button type="submit" className="lk-main" disabled={pending}>{pending ? 'Consultando...' : 'Aplicar filtros'}</button></footer>
       </form>
     </section>
-    {!filterOpen && filterError && <p className="recv2-filter-error" role="alert">{filterError}</p>}
-    {activeFilters.length > 0 && <div className="recv2-applied" aria-label="Filtros aplicados"><b>Consulta atual</b>{activeFilters.map(item => <span key={item}>{item}</span>)}<button type="button" disabled={pending} onClick={clear}>Limpar todos</button></div>}
+    {filterError && <p className="lk-alert" role="alert">{filterError}</p>}
+    {activeFilters.length > 0 && <div className="lk-applied" aria-label="Filtros aplicados">{activeFilters.map(item => <span key={item}>{item}</span>)}<button type="button" disabled={pending} onClick={clear}>Limpar todos</button></div>}
 
-    <section className="recv2-card" aria-busy={pending}>
-      <div className="recv2-list-head"><div><b>Carteira de recebimentos</b><span>Consulte saldos, vencimentos e a data de quitação de cada título.</span></div><span className="recv2-result-count" role="status">{pending ? 'Atualizando resultado...' : `${rows.length} título(s) encontrado(s)`}</span></div>
-      {rows.length === 0 ? <div className="recv2-empty"><b>Nenhum título encontrado</b><span>Ajuste os filtros ou limpe a consulta para visualizar a carteira.</span><button type="button" disabled={pending} onClick={clear}>Limpar filtros</button></div> : <div className="recv2-table-wrap"><table><thead><tr><th>Cliente / descrição</th><th>Documento</th><th>Categoria / Plano de Contas</th><th>Vencimento</th><th>Quitação</th><th className="recv2-money">Valor original</th><th className="recv2-money">Saldo a receber</th><th>Situação</th><th>Ações</th></tr></thead><tbody>{rows.map(row => {
-        const s = String(row.status);
-        const overdue = s === 'overdue';
-        const canReceive = !['paid', 'cancelled'].includes(s) && Number(row.remaining || 0) > 0;
-        return <tr key={String(row.id)} className={overdue ? 'is-overdue' : s === 'cancelled' ? 'is-cancelled' : ''}>
-          <td data-label="Cliente / descrição"><b>{String(row.customer || 'Cliente')}</b><span>{String(row.description || '—')}</span><small>{row.manual ? 'Lançamento manual' : `Venda #${String(row.sale_number || '—')}`} · emissão {date(row.issued_at)}</small></td>
-          <td data-label="Documento"><span className={`recv2-doc ${String(row.document_type)}`}>{docLabel(row.document_type)}</span></td>
-          <td data-label="Classificação" className="recv2-classification"><b>{text(row.financial_category) || 'Sem categoria'}</b><span>{text(row.account_code)} {text(row.account)}</span><small>{text(row.cost_center) || 'Sem centro de custo'}</small></td>
-          <td data-label="Vencimento">{overdue ? <span className="recv2-due-alert"><i>⚠</i>{date(row.due_date)}</span> : <span className="recv2-due">{date(row.due_date)}</span>}</td>
-          <td data-label="Quitação"><span className="recv2-paid-date">{s === 'paid' ? date(row.paid_at) : '—'}</span></td>
-          <td data-label="Valor original" className="recv2-money"><b>{money(row.amount)}</b></td><td data-label="Saldo a receber" className="recv2-money"><b>{money(row.remaining)}</b></td>
-          <td data-label="Situação"><span className={`recv2-status ${s}`}>{statusLabel(s)}</span></td>
-          <td data-label="Ações"><div className="recv2-row-actions"><button type="button" disabled={detailLoading === String(row.id)} onClick={() => void openDetail(row)}>Detalhes</button><button type="button" onClick={() => setClassifyTarget(row)}>Classificar</button>{canReceive && <button type="button" className="receive" onClick={() => openSettlement(row)}>Receber</button>}{s !== 'cancelled' && <button type="button" className="more" onClick={() => { setReverseTarget(row); setReverseReason(''); }}>Estornar</button>}</div></td>
-        </tr>;
-      })}</tbody></table></div>}
+    <section className="lk-box" aria-busy={pending}>
+      <div className="lk-scroll"><table className="lk-grid"><thead><tr>
+        <th className="lk-c"><input type="checkbox" checked={pagePicked} onChange={togglePage} aria-label="Selecionar os títulos desta página"/></th>
+        <th>Situação</th><th>Vencimento</th><th>Número</th><th>Detalhes</th><th className="lk-n lk-line">Valor</th><th className="lk-n">Recebido</th><th className="lk-n">A Receber</th><th className="lk-c lk-line">Ações</th>
+      </tr></thead><tbody>
+        {shown.length === 0 && <tr><td colSpan={9} className="lk-none"><b>Nenhum título encontrado</b>Ajuste os filtros ou limpe a consulta para ver a carteira.</td></tr>}
+        {paging.visible.map(row => {
+          const id = text(row.id);
+          const s = text(row.status);
+          const name = text(row.customer) || 'Cliente';
+          const canReceive = !['paid', 'cancelled'].includes(s) && Number(row.remaining || 0) > 0;
+          const more: RowMenuItem[] = [
+            ...(canReceive ? [{ label: 'Receber', onSelect: () => openSettlement(row) }] : []),
+            ...(s !== 'cancelled' ? [{ label: 'Estornar', danger: true, onSelect: () => { setReverseTarget(row); setReverseReason(''); } }] : []),
+          ];
+          return <tr key={id} className={picked.has(id) ? 'lk-picked' : undefined}>
+            <td className="lk-c"><input type="checkbox" checked={picked.has(id)} onChange={() => toggle(id)} aria-label={`Selecionar título de ${name}`}/></td>
+            <td><StatePill tone={statusTone(s)}>{statusLabel(s)}</StatePill></td>
+            <td>{date(row.due_date)}{s === 'paid' && <small>quitado em {date(row.paid_at)}</small>}</td>
+            <td><b>{titleNumber(row)}</b><b>{installmentOf(row)}</b></td>
+            <td><b>{docLabel(row.document_type)}{row.has_nfce ? ' · NFC-e' : ''}</b><span>{name}</span><small>{text(row.description) || '—'}</small></td>
+            <td className="lk-n lk-line">{money(row.amount)}</td><td className="lk-n">{money(row.paid_amount)}</td><td className="lk-n">{money(row.remaining)}</td>
+            <td className="lk-c lk-line"><div className="lk-acts"><ActButton icon="eye" label={`Ver detalhes de ${name}`} disabled={detailLoading === id} onClick={() => void openDetail(row)}/><ActButton icon="pencil" label={`Classificar título de ${name}`} onClick={() => setClassifyTarget(row)}/><RowMenu items={more} label={`Mais ações do título de ${name}`}/></div></td>
+          </tr>;
+        })}
+      </tbody></table></div>
+      <TotalsBar count={shown.length} selected={pickedRows.length ? `${pickedRows.length} selecionado(s): ${money(pickedRows.reduce((sum, r) => sum + Number(r.remaining || 0), 0))} a receber` : undefined} totals={[
+        { label: 'Total', value: money(totals.amount), tone: 'blue' }, { label: 'Recebido', value: money(totals.paid), tone: 'green' }, { label: 'A Receber', value: money(totals.due), tone: 'purple' },
+      ]}/>
     </section>
+    <Pager page={paging.page} pages={paging.pages} size={paging.size} onPage={paging.setPage} onSize={paging.setSize}/>
 
     {createOpen && <div className="recv2-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !saving) setCreateOpen(false); }}><section className="recv2-modal create"><header><div><span>NOVO LANÇAMENTO</span><h3>Conta a Receber</h3><p>Use exatamente os cadastros atuais de Categoria, Plano de Contas e Centro de Custo.</p></div><button type="button" onClick={() => setCreateOpen(false)}>×</button></header><form onSubmit={createReceivable}><div className="recv2-doc-switch"><button type="button" className={newDoc === 'boleto' ? 'active' : ''} onClick={() => setNewDoc('boleto')}><b>▤ Boleto</b><small>Elegível para Remessa / Retorno</small></button><button type="button" className={newDoc === 'crediario' ? 'active' : ''} onClick={() => setNewDoc('crediario')}><b>◫ Crediário</b><small>Exige Crédito em loja disponível</small></button></div><div className="recv2-form-grid"><label className="wide">Cliente<select required value={newCustomer} onChange={e => setNewCustomer(e.target.value)}><option value="">Selecione o cliente...</option>{activeCustomers.map(c => <option key={String(c.id)} value={String(c.id)}>{String(c.name)}{c.document ? ` · ${String(c.document)}` : ''}</option>)}</select></label>{newDoc === 'crediario' && <div className="recv2-credit-box wide"><span>Crédito em loja disponível</span><b>{money(selectedCustomer?.store_credit_balance)}</b><small>O lançamento só será gravado se houver saldo suficiente. A quitação recompõe este crédito.</small></div>}<label className="wide">Descrição<input name="description" required placeholder="Ex.: Mensalidade, serviço prestado, venda externa..." /></label><label>Referência / documento<input name="reference" placeholder="Ex.: OS 1254, contrato 18..." /></label><label>Valor<input name="amount" required type="number" min="0.01" step="0.01" placeholder="0,00" /></label><label>Data de emissão<input name="issued_at" type="date" defaultValue={today()} /></label><label>Vencimento<input name="due_date" required type="date" /></label><label>Parcela<input name="installment" type="number" min="1" defaultValue="1" /></label><label>Total de parcelas<input name="installments" type="number" min="1" defaultValue="1" /></label><label className="wide">Categoria financeira<select required name="financial_category_id" defaultValue={text(defaultCategory?.id)} onChange={e=>syncAccountFromCategory(e.currentTarget)}><option value="">Selecione...</option>{receivableCategories.map(c => <option key={text(c.id)} value={text(c.id)}>{text(c.code)} · {text(c.name)}</option>)}</select></label><label className="wide">Plano de Contas<select required name="chart_account_id" defaultValue={text(defaultAccount?.id)}><option value="">Selecione a conta analítica...</option>{postingAccounts.map(a=><option key={text(a.id)} value={text(a.id)}>{text(a.code)} · {text(a.name)}</option>)}</select></label><label className="wide">Centro de custo<select name="cost_center_id" defaultValue={text(defaultCenter?.id)}><option value="">Automático pela filial</option>{activeCenters.map(c => <option key={text(c.id)} value={text(c.id)}>{text(c.code)} · {text(c.name)}{text(c.branch) ? ` · ${text(c.branch)}` : ' · Corporativo'}</option>)}</select></label><label className="wide">Observação<textarea name="notes" rows={3} placeholder="Informações adicionais sobre a cobrança..." /></label></div><div className="recv2-cash-note"><b>Classificação financeira alinhada ao cadastro</b><span>A conta analítica é selecionável e a filial atual tem prioridade no Centro de Custo.</span></div><footer><button type="button" onClick={() => setCreateOpen(false)}>Cancelar</button><button className="recv2-primary" disabled={saving || !newCustomer || !defaultCategory || !defaultAccount}>{saving ? 'Salvando...' : 'Criar conta a receber'}</button></footer></form></section></div>}
 

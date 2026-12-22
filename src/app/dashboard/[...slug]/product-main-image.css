@@ -153,7 +153,7 @@
 
 .product-studio-editor .studio-cover .studio-image-field.main .studio-image-meta label{
   border:1px solid #d9cef0!important;
-  color:#7040c4!important;
+  color:var(--color-primary-strong)!important;
 }
 
 .product-studio-editor .studio-cover .studio-image-field.main .studio-image-meta label:hover{

@@ -10,7 +10,7 @@
 }
 .erp-module-main textarea{height:auto!important;min-height:72px!important;resize:vertical}
 .erp-module-main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
-.erp-module-main select:focus,.erp-module-main textarea:focus{border-color:#8650dc!important;box-shadow:0 0 0 2px rgba(134,80,220,.08)!important}
+.erp-module-main select:focus,.erp-module-main textarea:focus{border-color:var(--color-primary)!important;box-shadow:0 0 0 2px rgba(134,80,220,.08)!important}
 .erp-module-main label{font-size:9px;color:#5a5664}.erp-module-main label>span{font-size:9px!important;font-weight:700}
 
 /* Todas as tabelas administrativas usam a mesma densidade. */
@@ -18,9 +18,9 @@
 
 /* Botões tradicionais recebem o padrão roxo/branco; controles especiais ficam intactos. */
 .erp-module-main button:not([class*="switch"]):not([class*="toggle"]):not([class*="close"]):not([class*="icon"]):not([class*="expand"]):not([class*="arrow"]){font-size:10px!important;font-weight:750;border-radius:999px;transition:background .15s ease,border-color .15s ease,color .15s ease,transform .15s ease}
-.erp-module-main button[class*="primary"],.erp-module-main button[class*="filter-button"],.erp-module-main button[class*="save"],.erp-module-main button[class*="finish"]{background:#8650dc!important;color:#fff!important;border-color:#8650dc!important}
-.erp-module-main button[class*="primary"]:hover,.erp-module-main button[class*="filter-button"]:hover,.erp-module-main button[class*="save"]:hover{background:#7040c4!important}
-.erp-module-main button[class*="secondary"],.erp-module-main button[class*="ghost"],.erp-module-main button[class*="rowAction"],.erp-module-main button[class*="view"],.erp-module-main button[class*="edit"]{background:#fff!important;color:#7040c4!important;border:1px solid #d8c9f3!important}
+.erp-module-main button[class*="primary"],.erp-module-main button[class*="filter-button"],.erp-module-main button[class*="save"],.erp-module-main button[class*="finish"]{background:var(--color-primary)!important;color:#fff!important;border-color:var(--color-primary)!important}
+.erp-module-main button[class*="primary"]:hover,.erp-module-main button[class*="filter-button"]:hover,.erp-module-main button[class*="save"]:hover{background:var(--color-primary-strong)!important}
+.erp-module-main button[class*="secondary"],.erp-module-main button[class*="ghost"],.erp-module-main button[class*="rowAction"],.erp-module-main button[class*="view"],.erp-module-main button[class*="edit"]{background:#fff!important;color:var(--color-primary-strong)!important;border:1px solid #d8c9f3!important}
 
 /* Prefixos dos módulos especializados. */
 .erp-receivables,.erp-fiscal-workspace,.erp-org-workspace,.erp-operator-workspace,.erp-pdv-profile-workspace,.erp-production-workspace,.erp-purchase-workspace,.erp-report-workspace,.erp-reconciliation-workspace,.erp-financial-accounts,.erp-branch-workspace{gap:10px!important}

@@ -1,6 +1,6 @@
 /*
  * Temas do Thor Gestão (escolhidos em Configurações › Temas).
- * O tema "Clássico" é o visual padrão e não tem regras aqui.
+ * O tema "Clássico" é o visual base e não tem regras aqui; o "Azul ERP" (padrão) fica em screens.css.
  * Cada tema vale para <html data-theme="...">; este arquivo é importado por último
  * no layout raiz para ficar acima das folhas antigas (que usam !important).
  */

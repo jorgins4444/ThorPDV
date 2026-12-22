@@ -132,8 +132,8 @@
 }
 
 .resultActive {
-  background: #f5efff;
-  color: #7040c4;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-strong);
 }
 
 .empty {

@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { erpLicenseGet, erpNicheGet } from './license-actions';
 import { nicheHiddenScreens } from '@/lib/niches';
 import { activePathAliases, advancedMenu, dashboardLink, groupLinks, searchableLinks, settingsGroup, type MenuGroup, type MenuLink } from './advanced-menu';
-import { ErpIcon } from './erp-icons';
+import { ErpIcon, type ErpIconName } from './erp-icons';
 import styles from './erp-shell.module.css';
 
 export type ErpIdentity = {
@@ -17,7 +17,7 @@ export type ErpIdentity = {
   isHeadquarters: boolean;
 };
 
-export type ErpBreadcrumb = { group: string; label: string; href: string };
+export type ErpBreadcrumb = { group: string; label: string; href: string; icon: ErpIconName };
 
 type ShellContextValue = {
   identity: ErpIdentity | null;
@@ -60,7 +60,7 @@ function findBreadcrumb(groups: MenuGroup[], activeHref: string | null): ErpBrea
   if (!activeHref || activeHref === dashboardLink.href) return null;
   for (const group of groups) {
     const link = groupLinks(group).find(item => item.href === activeHref);
-    if (link) return { group: group.label, label: link.label, href: link.href };
+    if (link) return { group: group.label, label: link.label, href: link.href, icon: group.icon };
   }
   return null;
 }

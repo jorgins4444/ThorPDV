@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { partyList, partySave } from './party-actions';
+import { ActButton, KitIcon, KpiCards, Pager, StatePill, TotalsBar, usePaging } from './list-kit';
 import styles from './party-workspace.module.css';
 
 type Row = {
@@ -50,6 +51,10 @@ export function PartyWorkspace({ resource, initial }: { resource: Resource; init
   const activeCount=useMemo(()=>rows.filter(r=>r.active!==false).length,[rows]); const creditTotal=useMemo(()=>isCustomer?rows.reduce((s,r)=>s+Number(r.store_credit_balance||0),0):0,[rows,isCustomer]);
   const set=(key:keyof FormState,value:string|boolean)=>setForm(v=>({...v,[key]:value}));
 
+  const [status,setStatus]=useState(''); const [kind,setKind]=useState(''); const [busy,setBusy]=useState(false);
+  const shown=useMemo(()=>rows.filter(r=>(!status||(r.active!==false)===(status==='on'))&&(!kind||r.type===kind)),[rows,status,kind]);
+  const paging=usePaging(shown);
+  const reload=async()=>{setBusy(true);setMessage('');setError(false);await refresh().catch(()=>{setError(true);setMessage('Falha de conexão ao carregar os registros.');});paging.setPage(1);setBusy(false);};
   const refresh=async(q=search)=>{const r=await partyList(resource,q);if(r.ok)setRows(r.data as Row[]);else{setError(true);setMessage(String(r.error||'Erro ao carregar registros.'));}};
   const openNew=()=>{setForm({...EMPTY,type:isCustomer?'PF':'PJ'});setDocHint('');setCepHint('');setCnpjMeta(null);setMessage('');setModal(true);lastCnpj.current='';lastCep.current='';};
   const openEdit=(row:Row)=>{setForm(rowToForm(row,resource));setDocHint('');setCepHint('');setCnpjMeta(null);setMessage('');setModal(true);lastCnpj.current='';lastCep.current='';};
@@ -103,14 +108,38 @@ export function PartyWorkspace({ resource, initial }: { resource: Resource; init
     if(result.ok){setModal(false);setMessage('Cadastro salvo com sucesso.');setError(false);await refresh();}else{setError(true);setMessage(String(result.error||'Não foi possível salvar.'));}
   };
 
-  return <div className={styles.workspace}>
-    <div className={styles.metrics}><article className={styles.metric}><span>Registros</span><strong>{rows.length}</strong></article><article className={styles.metric}><span>Ativos</span><strong>{activeCount}</strong></article><article className={styles.metric}><span>{isCustomer?'Crédito em loja disponível':'Tipo de cadastro'}</span><strong>{isCustomer?money(creditTotal):'PF / PJ'}</strong></article><article className={styles.metric}><span>Integração</span><strong>Gestão + PDV</strong></article></div>
-    <section className={styles.card}><div className={styles.toolbar}><form className={styles.search} onSubmit={async e=>{e.preventDefault();await refresh();}}><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar por nome, CPF/CNPJ, telefone ou e-mail..."/><button className={styles.secondary}>Buscar</button></form><button className={styles.primary} onClick={openNew}>+ {isCustomer?'Novo Cliente':'Novo Fornecedor'}</button></div>
-      {message&&<div className={`${styles.message} ${error?styles.errorMessage:''}`}>{message}</div>}
-      <div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>Nome / Razão Social</th><th>CPF/CNPJ</th><th>Tipo</th><th>Contato</th><th>Cidade</th>{isCustomer&&<th>Crédito em loja</th>}<th>Status</th><th></th></tr></thead><tbody>{rows.length?rows.map(row=><tr key={String(row.id)}><td><strong>{String(row.name||'')}</strong>{row.trade_name&&<small>{String(row.trade_name)}</small>}</td><td>{fmtDocument(row.document)}</td><td>{String(row.type||'')}</td><td>{String(row.phone||row.email||'—')}<small>{row.phone&&row.email?String(row.email):''}</small></td><td>{[row.city,row.state].filter(Boolean).join(' / ')||'—'}</td>{isCustomer&&<td className={styles.credit}>{money(row.store_credit_balance)}</td>}<td><span className={`${styles.pill} ${row.active===false?styles.off:''}`}>{row.active===false?'Inativo':'Ativo'}</span></td><td><button className={styles.rowAction} onClick={()=>openEdit(row)}>Editar</button></td></tr>):<tr><td colSpan={isCustomer?8:7} className={styles.empty}>Nenhum registro encontrado.</td></tr>}</tbody></table></div>
+  return <div className="lk">
+    {message&&!modal&&<div className={error?'lk-alert':'lk-note'} role={error?'alert':'status'}><span>{message}</span><button type="button" onClick={()=>setMessage('')} aria-label="Fechar aviso">×</button></div>}
+    <KpiCards items={[
+      {label:isCustomer?'Clientes':'Fornecedores',value:rows.length,icon:'people',tone:'blue'},
+      {label:'Ativos',value:activeCount,icon:'check',tone:'green'},
+      {label:'Inativos',value:rows.length-activeCount,icon:'stop',tone:'orange'},
+      isCustomer?{label:'Crédito em Loja',value:money(creditTotal),icon:'wallet',tone:'purple'}:{label:'Pessoa Jurídica',value:rows.filter(x=>x.type==='PJ').length,icon:'tag',tone:'purple'},
+    ]}/>
+    <section className="lk-bar" aria-label="Filtros da lista">
+      <label className="lk-pick"><span>Situação:</span><select value={status} onChange={e=>{setStatus(e.target.value);paging.setPage(1)}}><option value="">Todas</option><option value="on">Ativos</option><option value="off">Inativos</option></select></label>
+      <label className="lk-pick"><span>Tipo:</span><select value={kind} onChange={e=>{setKind(e.target.value);paging.setPage(1)}}><option value="">Todos</option><option value="PF">Pessoa Física</option><option value="PJ">Pessoa Jurídica</option></select></label>
+      <form className="lk-find" onSubmit={e=>{e.preventDefault();void reload();}}><KitIcon name="loupe"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Nome, CPF/CNPJ, telefone ou e-mail e tecle Enter" aria-label="Pesquisar cadastros"/></form>
+      <div className="lk-end"><button type="button" className="lk-plain" disabled={busy} onClick={()=>void reload()}><KitIcon name="refresh"/>{busy?'Buscando...':'Atualizar'}</button><button type="button" className="lk-main" onClick={openNew}><KitIcon name="plus"/>{isCustomer?'Novo Cliente':'Novo Fornecedor'}</button></div>
     </section>
+    <section className="lk-box" aria-busy={busy}>
+      <div className="lk-scroll"><table className="lk-grid"><thead><tr><th>Situação</th><th>Nome / Razão Social</th><th>CPF/CNPJ</th><th>Contato</th><th>Cidade</th>{isCustomer&&<th className="lk-n lk-line">Crédito em Loja</th>}<th className="lk-c lk-line">Ações</th></tr></thead><tbody>
+        {shown.length===0&&<tr><td colSpan={isCustomer?7:6} className="lk-none"><b>Nenhum registro encontrado</b>Ajuste a pesquisa ou faça um novo cadastro.</td></tr>}
+        {paging.visible.map(row=><tr key={String(row.id)}>
+          <td><StatePill tone={row.active===false?'off':'ok'}>{row.active===false?'Inativo':'Ativo'}</StatePill></td>
+          <td><b>{String(row.name||'')}</b>{row.trade_name&&<span>{String(row.trade_name)}</span>}<small>{row.type==='PJ'?'Pessoa Jurídica':'Pessoa Física'}</small></td>
+          <td>{fmtDocument(row.document)||'—'}</td>
+          <td>{String(row.phone||row.email||'—')}{row.phone&&row.email?<small>{String(row.email)}</small>:null}</td>
+          <td>{[row.city,row.state].filter(Boolean).join(' / ')||'—'}</td>
+          {isCustomer&&<td className="lk-n lk-line">{money(row.store_credit_balance)}</td>}
+          <td className="lk-c lk-line"><div className="lk-acts"><ActButton icon="pencil" label={`Editar ${String(row.name||'cadastro')}`} onClick={()=>openEdit(row)}/></div></td>
+        </tr>)}
+      </tbody></table></div>
+      <TotalsBar count={shown.length} totals={isCustomer?[{label:'Crédito em Loja',value:money(shown.reduce((sum,x)=>sum+Number(x.store_credit_balance||0),0)),tone:'purple'}]:[]}/>
+    </section>
+    <Pager page={paging.page} pages={paging.pages} size={paging.size} onPage={paging.setPage} onSize={paging.setSize}/>
 
-    {modal&&<div className={styles.backdrop} onMouseDown={()=>setModal(false)}><div className={styles.modal} onMouseDown={e=>e.stopPropagation()}><div className={styles.modalHead}><div><h2>{form.id?'Editar':'Novo'} {isCustomer?'cliente':'fornecedor'}</h2><p>Documento validado, consulta cadastral e endereço completo integrado ao ThorPDV.</p></div><button className={styles.close} onClick={()=>setModal(false)}>×</button></div><form className={`${styles.form} ${saving?styles.loading:''}`} onSubmit={submit}>
+    {modal&&<div className={styles.backdrop} onMouseDown={()=>setModal(false)}><div className={styles.modal} onMouseDown={e=>e.stopPropagation()}><div className={styles.modalHead}><div><h2>{form.id?'Editar':'Novo'} {isCustomer?'cliente':'fornecedor'}</h2><p>Documento validado, consulta cadastral e endereço completo integrado ao ThorPDV.</p></div><button className={styles.close} onClick={()=>setModal(false)}>×</button></div><form className={`${styles.form} ${saving?styles.loading:''}`} onSubmit={submit}>{message&&<div className={error?'lk-alert':'lk-note'} role="alert">{message}</div>}
       <section className={styles.section}><div className={styles.sectionTitle}><div><b>Identificação</b><small>Defina pessoa física ou jurídica.</small></div><span className={styles.tag}>{form.type}</span></div><div className={styles.typeSwitch}><button type="button" className={form.type==='PF'?styles.active:''} onClick={()=>{setForm(v=>({...v,type:'PF',trade_name:'',state_registration:'',birth_date:isCustomer?v.birth_date:'',document:''}));setDocHint('');lastCnpj.current='';setCnpjMeta(null);}}>Pessoa Física</button><button type="button" className={form.type==='PJ'?styles.active:''} onClick={()=>{setForm(v=>({...v,type:'PJ',birth_date:'',document:''}));setDocHint('');lastCnpj.current='';setCnpjMeta(null);}}>Pessoa Jurídica</button></div>
         <div className={styles.grid} style={{marginTop:12}}><label className={styles.field}><span>{form.type==='PF'?'Nome completo':'Razão social'}</span><input value={form.name} onChange={e=>set('name',e.target.value)} required/></label>{form.type==='PJ'&&<label className={styles.field}><span>Nome fantasia</span><input value={form.trade_name} onChange={e=>set('trade_name',e.target.value)}/></label>}
           <label className={styles.field}><span>{form.type==='PF'?'CPF':'CNPJ'}</span><div className={styles.lookupRow}><input value={fmtDocument(form.document)} onChange={e=>{const d=digits(e.target.value).slice(0,form.type==='PF'?11:14);set('document',d);lastCnpj.current='';}} onBlur={()=>form.type==='PJ'?lookupCnpj():setDocHint(cpfValid(form.document)?'CPF válido.':'CPF inválido.')} inputMode="numeric" required/>{form.type==='PJ'&&<button type="button" disabled={cnpjBusy} onClick={()=>{lastCnpj.current='';void lookupCnpj();}}>{cnpjBusy?'Consultando...':'Consultar CNPJ'}</button>}</div><small className={`${styles.hint} ${docHint.includes('inválido')?styles.error:docHint.includes('válido')?styles.ok:''}`}>{docHint}</small></label>
